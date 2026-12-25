@@ -57,6 +57,11 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: withAdultHeaders(init?.headers),
   });
+  if (res.status === 401 && res.headers.has('X-Login-Required')) {
+    setAdultToken('');
+    window.location.replace('/login');
+    throw new Error('请重新登录');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error((data as { error?: string }).error || `请求失败 (${res.status})`);

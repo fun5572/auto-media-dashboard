@@ -51,6 +51,7 @@ type Server struct {
 
 func main() {
 	cfg := config.Load()
+	passwordFile := os.Getenv("DASHBOARD_PASSWORD_FILE")
 	demoMode := strings.EqualFold(os.Getenv("DEMO_MODE"), "true")
 
 	arrCol := collectors.NewArrCollector(cfg)
@@ -79,7 +80,7 @@ func main() {
 
 	srv := &Server{
 		cfg:       cfg,
-		store:     state.NewStore(cfg.HostIP, cfg.ReadOnlyMode),
+		store:     state.NewStore(cfg.HostIP, cfg.ReadOnlyMode, passwordFile != ""),
 		hostCol:   collectors.NewHostCollector(cfg.GDriveMountPath),
 		dockCol:   collectors.NewDockerCollector(cfg.DockerSockPath, cfg.MonitorContainers),
 		arrCol:    arrCol,
@@ -148,9 +149,17 @@ func main() {
 
 	mux.Handle("/", srv.webHand)
 
+	var handler http.Handler = mux
+	if passwordFile != "" {
+		var err error
+		handler, err = web.WithLogin(mux, passwordFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
 	mainServer := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

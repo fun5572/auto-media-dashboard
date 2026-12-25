@@ -46,6 +46,7 @@ func (h *HostCollector) Collect(configuredIP string) state.HostInfo {
 		Load1:         load1,
 		DiskRoot:      diskRoot,
 		GDrive:        gdrive,
+		Traffic:       readTraffic("/traffic/traffic.json", time.Now().UTC()),
 	}
 }
 

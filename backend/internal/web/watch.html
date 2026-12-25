@@ -254,6 +254,9 @@
       <div class="brand-title">家庭影院</div>
     </div>
     <div class="header-actions">
+      <form id="logout" hidden method="post" action="/logout">
+        <button class="header-link" style="border:0;cursor:pointer">退出登录</button>
+      </form>
       <button id="nativeSettingsBtn" class="header-link" type="button">设置</button>
       <a id="jfHeaderBtn" style="display:none" class="header-link" href="#" target="_blank">打开播放器</a>
     </div>
@@ -661,7 +664,14 @@
 
     async function refresh() {
       try {
-        const d = await fetch('/api/snapshot').then(r => r.json());
+        const response = await fetch('/api/snapshot');
+        if (response.status === 401 && response.headers.has('X-Login-Required')) {
+          location.replace('/login?next=/watch/');
+          return;
+        }
+        if (!response.ok) return;
+        const d = await response.json();
+        document.getElementById('logout').hidden = !d.loginEnabled;
         snap = d;
         const player = document.getElementById('jfHeaderBtn');
         player.style.display = hasPlayer() ? '' : 'none';

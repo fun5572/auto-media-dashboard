@@ -1,12 +1,24 @@
 # 云端下载与家庭播放分开部署
 
-云端运行 Dashboard、Prowlarr、Radarr、Sonarr、qBittorrent 和 Aria2。宿主机用 rclone 挂载 Google Drive。面板设置 `JELLYFIN_ENABLED=false`，不访问家庭服务，不需要 Jellyfin 密钥。播放时由家里的媒体服务器直接读取 Google Drive。
+云端运行 Dashboard、Prowlarr、Radarr、Sonarr、qBittorrent、Aria2 和 OCI 流量采集器。宿主机用 rclone 挂载 Google Drive。面板设置 `JELLYFIN_ENABLED=false`，不访问家庭服务，不需要 Jellyfin 密钥。播放时由家里的媒体服务器直接读取 Google Drive。
 
 ## 数据和权限
 
 - 面板手动下载的电影、剧集分别进入 `AutoMedia/Movies` 和 `AutoMedia/TV`。上传服务每分钟检查一次下载器，校验远端文件大小和 MD5 后才删除对应本地文件。qBittorrent 未分类的任务默认按电影处理。Aria2 已完成记录在重启后可能消失，异常重启后需检查本地下载目录。
 - Radarr 和 Sonarr 自己管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
-- 面板没有独立登录保护。所有发布端口仅绑定回环，不要直接转发到公网。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
+- 面板由 `DASHBOARD_PASSWORD_FILE` 启用表单登录，账号为 `media`，初始随机密码保存在 `secrets/media.password`。所有发布端口仅绑定回环。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
+
+## 访问与流量统计
+
+通过 HTTPS 反向代理到 `127.0.0.1:3000`，保留原始 Host，覆盖 `X-Real-IP` 为客户端地址，使用 `Referrer-Policy: same-origin`。写入请求须带同源 Origin。登录会话有效期最长为 12 小时，勾选保持登录后为 7 天，重启面板后失效。不要在代理上叠加 HTTP Basic 认证。
+
+在 OCI 身份策略中用部署实例的 OCID 替换占位符。下列策略只允许该实例查询租户的虚拟网络汇总指标。可按实际资源所在区间进一步限制范围。无需管理员密钥。
+
+```text
+Allow any-user to read metrics in tenancy where all {request.instance.id = '<instance-ocid>', target.metrics.namespace = 'oci_vcn', request.operation = 'SummarizeMetricsData'}
+```
+
+`traffic` 容器每 15 分钟用实例身份查询[主网卡指标](https://docs.oracle.com/en-us/iaas/Content/Network/Reference/vnicmetrics.htm)，汇总 UTC 月初以来的出站和入站字节。面板只读 `state/traffic/traffic.json`。数字涵盖该网卡所有服务，包括内网流量，与账单公网出站口径有差异。首个样本到达前隐藏，部分时段缺失或超过 35 分钟未更新时标记为近似值。用 `docker compose logs traffic` 查看采集故障。
 
 ## 初始化
 
@@ -35,10 +47,10 @@ mountpoint drive/media && docker compose up -d --build qbittorrent aria2 prowlar
 
 ```sh
 python3 app/deploy/oracle/configure.py
-docker compose up -d --build dashboard
+docker compose up -d --build dashboard traffic
 sudo systemctl enable --now auto-media-upload.timer
 docker compose ps
-curl -fsS http://127.0.0.1:3000/healthz
+docker compose exec -T dashboard wget -qO- http://127.0.0.1:9999/healthz
 ```
 
 通过 SSH 端口转发访问。将命令末尾的 `my-server` 替换为自己的 SSH 别名。首次需在 Prowlarr 添加并测试索引源。

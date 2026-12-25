@@ -6,13 +6,16 @@ import secrets
 from pathlib import Path
 
 os.umask(0o077)
-for folder in ("secrets", "logs", "state/dashboard", "state/aria2", "state/qb/qBittorrent",
+for folder in ("secrets", "logs", "state/dashboard", "state/traffic", "state/aria2", "state/qb/qBittorrent",
                "state/prowlarr", "state/radarr", "state/sonarr", "drive/media",
                "downloads/qb", "downloads/aria2/tv", "downloads/aria2/adult"):
     Path(folder).mkdir(exist_ok=True, parents=True)
 Path("state/aria2/session").touch()
 if not Path(".env").exists():
     Path(".env").write_text(f"MEDIA_UID={os.getuid()}\nMEDIA_GID={os.getgid()}\n")
+login = Path("secrets/media.password")
+if not login.exists():
+    login.write_text(secrets.token_urlsafe(24))
 env = Path("secrets/dashboard.env")
 if not env.exists():
     passwd = secrets.token_hex(24)

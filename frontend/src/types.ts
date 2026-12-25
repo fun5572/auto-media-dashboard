@@ -20,6 +20,7 @@ export interface GDriveStatus {
 }
 
 export interface HostInfo {
+  traffic?: { since: string; updatedAt: string; partial: boolean; inbound: number; outbound: number };
   configuredIp: string;
   hostname: string;
   uptimeSec: number;
@@ -311,6 +312,7 @@ export interface DashboardSnapshot {
   version: number;
   generatedAt: string;
   readOnly: boolean;
+  loginEnabled?: boolean;
   host: HostInfo;
   health: HealthSummary;
   services: {

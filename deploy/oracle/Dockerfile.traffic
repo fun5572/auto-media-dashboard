@@ -1,0 +1,4 @@
+FROM python:3.12-slim
+RUN pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: oci==2.195.1
+COPY traffic.py /traffic.py
+ENTRYPOINT ["python", "-u", "/traffic.py"]

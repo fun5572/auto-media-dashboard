@@ -89,7 +89,10 @@ export function App() {
         if (alive) setSseConnected(true);
       };
       es.onerror = () => {
-        if (alive) setSseConnected(false);
+        if (!alive) return;
+        setSseConnected(false);
+        // A revoked session closes the stream. Recheck through the authenticated API.
+        api.getSnapshot().catch(() => {});
       };
     };
 

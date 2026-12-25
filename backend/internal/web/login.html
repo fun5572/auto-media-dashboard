@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#090f1a">
+  <title>登录 · 影音自动化控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2338bdf8' d='M5 3L29 16L5 29Z'/%3E%3C/svg%3E">
+  <style>
+    * { box-sizing: border-box }
+    body {
+      margin: 0; background: #090f1a; color: #f5f8ff; color-scheme: dark;
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      display: grid; grid-template-columns: 55% 45%; min-height: 100vh; min-height: 100svh;
+    }
+    .scene {
+      background: linear-gradient(90deg, transparent 68%, #090f1a55 86%, #090f1a),
+        url(/login/night.webp) 45% 49% / cover;
+    }
+    .brand {
+      position: absolute; top: clamp(26px, 5vh, 60px); left: 4vw; display: flex; gap: 12px;
+      align-items: center; font: 650 22px/1 Arial, sans-serif; letter-spacing: -.7px;
+    }
+    .brand svg { width: 36px; height: 36px }
+    main { display: grid; align-items: center; justify-items: center; padding: 56px 10% 56px 4% }
+    form { width: min(100%, 370px); min-width: 0 }
+    h1 { font-size: 34px; line-height: 1.3; margin: 0; letter-spacing: .03em }
+    p { color: #95a7bf; margin: 10px 0 38px }
+    label { display: block; color: #d4dce8; font-size: 14px; font-weight: 500 }
+    .field {
+      margin: 9px 0 23px; display: flex; gap: 12px; align-items: center; padding: 0 16px; height: 52px;
+      border: 1px solid #2a3546; border-radius: 10px; background: #101a29; color: #8c9eb6;
+    }
+    .field:focus-within { border-color: #46b7ff; box-shadow: 0 0 0 3px #249ced1c }
+    .field input { flex: 1; min-width: 0; font: inherit; color: #fff; background: transparent; border: 0; outline: none; padding: 0; height: 100% }
+    input::placeholder { color: #8393a9 }
+    input:-webkit-autofill { -webkit-text-fill-color: #fff; box-shadow: inset 0 0 0 50px #101a29 }
+    svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    button { display: inline-flex; justify-content: center; align-items: center; cursor: pointer; border: 0; font: inherit }
+    #reveal { background: none; color: inherit; padding: 12px; margin-right: -12px }
+    #reveal:hover { color: white }
+    #reveal[aria-pressed="false"] path:last-child { display: none }
+    .remember { display: flex; gap: 9px; align-items: center; color: #a9bad1; cursor: pointer; width: fit-content; margin: -2px 0 28px; font-size: 13px }
+    .remember input { width: 16px; height: 16px; accent-color: #2daffa; margin: 0 }
+    .submit {
+      width: 100%; border-radius: 10px; height: 52px; gap: 10px; font-weight: 600; color: #fff;
+      background: linear-gradient(110deg,#079fdf,#2676f0); box-shadow: 0 8px 27px #0d7fe325;
+    }
+    .submit:hover { filter: brightness(1.1) }
+    .submit:active { transform: translateY(1px) }
+    [role=alert] { color: #ff9a9f; font-size: 14px; margin: -8px 0 18px }
+    @media (max-width: 760px) {
+      body { display: block }
+      .scene { height: clamp(185px, 36svh, 365px); background-size: 100% 100%, cover; background-position: center, 50% 48%;
+        background-image: linear-gradient(0deg,#090f1a,transparent 28%,transparent 77%,#03091c99),url(/login/night.webp) }
+      .brand { font-size: 18px; left: 7%; top: max(20px, env(safe-area-inset-top)); gap: 7px }
+      .brand svg { width: 28px; height: 28px }
+      main { padding: 8px 7% 36px }
+      h1 { font-size: 27px }
+      p { margin: 5px 0 24px; font-size: 14px }
+      .field { font-size: 16px; height: 48px; margin: 7px 0 19px }
+      .remember { margin: 0 0 22px }
+      .submit { height: 48px }
+    }
+  </style>
+</head>
+<body>
+  <div class="scene" aria-hidden="true"></div>
+  <div class="brand">
+    <svg viewBox="0 0 36 36" aria-hidden="true" style="stroke:none">
+      <path fill="#238cf8" d="M3 6Q3 1 8 3L31 15Q36 18 31 21L8 33Q3 35 3 30Z"/>
+      <path fill="#58e1fa" d="M3 6Q3 1 8 3L31 15Q36 18 31 21L26 23.5 3 11Z"/>
+      <path fill="#fff" d="M11 11 24 18 11 25Z"/>
+    </svg>
+    Auto Media
+  </div>
+  <main>
+    <form method="post">
+      <h1>欢迎回来</h1>
+      <p>登录你的影音自动化控制台</p>
+      <label for="username">用户名</label>
+      <div class="field">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1a7.5 6 0 0 1 15 0v1"/></svg>
+        <input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="请输入用户名" required>
+      </div>
+      <label for="password">密码</label>
+      <div class="field">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M7 10V7a5 5 0 1 1 10 0v3M12 14v3"/></svg>
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        <button id="reveal" type="button" aria-label="显示密码" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path d="m3 3 18 18"/></svg>
+        </button>
+      </div>
+      {{if .}}<div role="alert">{{.}}</div>{{end}}
+      <label class="remember"><input type="checkbox" name="remember">保持登录 7 天</label>
+      <button class="submit" type="submit">登录<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </form>
+  </main>
+  <script>
+    const password = document.querySelector('#password');
+    document.querySelector('#reveal').onclick = function () {
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      this.setAttribute('aria-pressed', String(show));
+      this.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+    };
+  </script>
+</body>
+</html>

@@ -66,6 +66,18 @@ services:
       - ./downloads/qb:/downloads
       - ./drive:/library:rslave
 
+  traffic:
+    <<: *service
+    build:
+      context: ./app/deploy/oracle
+      dockerfile: Dockerfile.traffic
+    user: "${MEDIA_UID}:${MEDIA_GID}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    volumes:
+      - ./state/traffic:/data
+
   dashboard:
     <<: *service
     build: ./app
@@ -75,6 +87,7 @@ services:
     env_file: ./secrets/dashboard.env
     environment:
       TZ: Asia/Shanghai
+      DASHBOARD_PASSWORD_FILE: /run/secrets/media.password
       JELLYFIN_ENABLED: "false"
       QB_INTERNAL_URL: http://qbittorrent:8090
       ARIA2_INTERNAL_URL: http://aria2:6800/jsonrpc
@@ -84,11 +97,13 @@ services:
       RCLONE_RC_URL: http://127.0.0.1:5572
     ports: ["127.0.0.1:3000:3000"]
     volumes:
+      - ./state/traffic:/traffic:ro
+      - ./secrets/media.password:/run/secrets/media.password:ro
       - ./state/dashboard:/app/data
       - ./drive:/library:ro,rslave
       - ./logs:/logs:ro
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9999/healthz"]
       interval: 30s
       timeout: 3s
       retries: 3

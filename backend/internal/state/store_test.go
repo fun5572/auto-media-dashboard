@@ -10,7 +10,7 @@ import (
 )
 
 func TestStoreSnapshotAndPreGzip(t *testing.T) {
-	store := NewStore("198.51.100.10", false)
+	store := NewStore("198.51.100.10", false, false)
 
 	sub := store.Subscribe()
 	defer store.Unsubscribe(sub)
@@ -72,7 +72,7 @@ func TestStoreSnapshotAndPreGzip(t *testing.T) {
 }
 
 func BenchmarkStoreGet(b *testing.B) {
-	store := NewStore("198.51.100.10", false)
+	store := NewStore("198.51.100.10", false, false)
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			p := store.Get()
@@ -84,7 +84,7 @@ func BenchmarkStoreGet(b *testing.B) {
 }
 
 func TestHealthWithoutDockerSocket(t *testing.T) {
-	store := NewStore("", false)
+	store := NewStore("", false, false)
 	store.Update(func(s *DashboardSnapshot, _ *[]SpeedPoint) {
 		s.Host.GDrive.Status = "online"
 		s.Services.Prowlarr = ProwlarrState{Configured: true, Online: true}

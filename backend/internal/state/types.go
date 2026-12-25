@@ -23,7 +23,16 @@ type GDriveStatus struct {
 	Error      string   `json:"error,omitempty"`
 }
 
+type Traffic struct {
+	Since     time.Time `json:"since"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	Partial   bool      `json:"partial"`
+	Inbound   uint64    `json:"inbound"`
+	Outbound  uint64    `json:"outbound"`
+}
+
 type HostInfo struct {
+	Traffic       *Traffic     `json:"traffic,omitempty"`
 	ConfiguredIP  string       `json:"configuredIp"`
 	Hostname      string       `json:"hostname"`
 	UptimeSec     uint64       `json:"uptimeSec"`
@@ -334,6 +343,7 @@ type DashboardSnapshot struct {
 	Version     uint64         `json:"version"`
 	GeneratedAt time.Time      `json:"generatedAt"`
 	ReadOnly    bool           `json:"readOnly"`
+	LoginEnabled bool          `json:"loginEnabled,omitempty"`
 	Host        HostInfo       `json:"host"`
 	Health      HealthSummary  `json:"health"`
 	Services    ServicesState  `json:"services"`

@@ -230,6 +230,37 @@ textarea {
   font-weight: 600;
 }
 
+/* Host traffic */
+.traffic-meter { position: relative; }
+.traffic-meter button { cursor: help; font-family: inherit; white-space: nowrap; }
+.traffic-meter button svg { color: var(--accent); }
+#traffic-detail {
+  position: absolute; top: calc(100% + 9px); left: 0; width: min(272px, 84vw);
+  display: none; padding: 15px; border-radius: var(--radius-md); z-index: 5;
+  background: var(--bg-elevated); border: 1px solid var(--border-medium);
+  font-size: 12px; color: var(--text-secondary); box-shadow: var(--shadow-modal);
+}
+.traffic-meter:hover #traffic-detail,
+.traffic-meter:focus-within #traffic-detail { display: block; }
+#traffic-detail b { color: var(--text-primary); display: block; margin-bottom: 10px; }
+#traffic-detail div { display: flex; justify-content: space-between; margin: 4px 0; }
+#traffic-detail strong { color: var(--text-primary); font-family: var(--font-mono); }
+#traffic-detail p { margin: 8px 0 0; }
+#traffic-detail .partial { color: var(--amber); }
+.topbar-inner.container { padding-inline: 18px; }
+.topbar-inner .search-trigger { min-width: 140px; }
+.search-trigger-left { min-width: 0; }
+.search-trigger-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-trigger-left svg, .search-trigger .kbd { flex-shrink: 0; }
+@media (max-width: 1120px) {
+  .topbar-inner .search-trigger { order: 3; flex: 1 0 100%; max-width: none; }
+}
+@media (max-width: 900px) {
+  .topbar-right, .sys-pills { flex-wrap: wrap; }
+  .topbar-right { width: 100%; }
+  .sys-pill { padding: 5px 7px; white-space: nowrap; }
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -418,9 +449,12 @@ textarea {
   .services-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .sys-pills {
-    display: none;
-  }
+  .sys-pills > .sys-pill { display: none; }
+  .topbar-inner.container { padding-inline: 0; }
+  .topbar-right { gap: 6px; }
+  .topbar-right .btn-primary span { display: none; }
+  .traffic-meter button { cursor: pointer; }
+  #traffic-detail { width: min(272px, 78vw); }
 }
 
 .service-card {

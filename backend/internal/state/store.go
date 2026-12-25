@@ -27,12 +27,13 @@ type Store struct {
 	subscribers map[chan []byte]struct{}
 }
 
-func NewStore(hostIP string, readOnly bool) *Store {
+func NewStore(hostIP string, readOnly, loginEnabled bool) *Store {
 	s := &Store{
 		subscribers: make(map[chan []byte]struct{}),
 		speedRing:   make([]SpeedPoint, 0, 60),
 		snapshot: DashboardSnapshot{
-			ReadOnly: readOnly,
+			ReadOnly:     readOnly,
+			LoginEnabled: loginEnabled,
 			Host: HostInfo{
 				ConfiguredIP: hostIP,
 				GDrive: GDriveStatus{
