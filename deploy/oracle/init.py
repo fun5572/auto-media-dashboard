@@ -33,8 +33,9 @@ Accepted=true
 [BitTorrent]
 Session\DefaultSavePath=/downloads
 Session\GlobalMaxSeedingMinutes=1
-Session\MaxActiveDownloads=2
-Session\MaxActiveTorrents=3
+Session\IgnoreSlowTorrentsForQueueing=true
+Session\MaxActiveDownloads=6
+Session\MaxActiveTorrents=6
 Session\MaxConnections=150
 Session\GlobalUPSpeedLimit=256
 Session\QueueingSystemEnabled=true
