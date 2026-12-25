@@ -8,6 +8,14 @@
 - Radarr 和 Sonarr 自己管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
 - 面板由 `DASHBOARD_PASSWORD_FILE` 启用表单登录，账号为 `media`，初始随机密码保存在 `secrets/media.password`。所有发布端口仅绑定回环。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
 
+## 自动补中文字幕
+
+`auto-media-subtitles.timer` 每 15 分钟检查 `Movies` 和 `TV`，不扫描私密目录。已标注中文的外挂字幕或非强制内嵌中文字幕会跳过。用本机 Radarr、Sonarr 识别影片或单集。手动下载若缺少编号，仅在片名和年份能唯一匹配时使用查询结果。字幕查询通过 [Stremio 字幕接口](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/requests/defineSubtitlesHandler.md) 向 OpenSubtitles 插件发送 IMDb 编号及剧集的季、集号。不会发送视频、文件路径或服务密钥。
+
+脚本通过挂载读取视频的四个片段，比对内嵌字幕的起始时间。须有至少 12 个样本，至少 65% 的时间差在 0.35 秒以内，并且至少三个片段各命中三条以上且命中率不低于 60%。同等匹配度优先简体，选中的文本经 OpenCC 转为简体，按 [Jellyfin 外挂字幕命名规则](https://jellyfin.org/docs/general/server/media/movies/#external-subtitles-and-audio-tracks) 在同目录新建同名 `.zh.srt`。字幕由挂载服务异步写回，原视频不变。电视端在 Jellyfin 扫库后可选择中文字幕。
+
+没有可用时间轴、候选缺失或匹配度不足时，保留原状，24 小时后重试。可通过 `journalctl -u auto-media-subtitles.service` 查看结果。若需立即复查未匹配项，待服务结束后删除 `state/subtitles/retry.json` 并执行 `sudo systemctl start auto-media-subtitles.service`，这也会清除内嵌字幕检查缓存。
+
 ## 访问与流量统计
 
 通过 HTTPS 反向代理到 `127.0.0.1:3000`，保留原始 Host，覆盖 `X-Real-IP` 为客户端地址，使用 `Referrer-Policy: same-origin`。写入请求须带同源 Origin。登录会话有效期最长为 12 小时，勾选保持登录后为 7 天，重启面板后失效。不要在代理上叠加 HTTP Basic 认证。
@@ -58,6 +66,18 @@ docker compose up -d --build dashboard traffic
 sudo systemctl enable --now auto-media-upload.timer
 docker compose ps
 docker compose exec -T dashboard wget -qO- http://127.0.0.1:9999/healthz
+```
+
+如需自动补字幕，运行以下命令。当前固定版本的 Radarr 镜像包含可在宿主机运行的 ffprobe。更换镜像后请重新确认兼容性。
+
+```sh
+sudo apt-get install --no-install-recommends opencc
+mkdir -p -m 700 state/subtitles
+docker compose exec -T radarr cat /app/radarr/bin/ffprobe > bin/ffprobe
+chmod 755 bin/ffprobe
+bin/ffprobe -version
+python3 -B -m unittest discover -s app/deploy/oracle -p 'test_subtitles.py'
+sudo systemctl enable --now auto-media-subtitles.timer
 ```
 
 通过 SSH 端口转发访问。将命令末尾的 `my-server` 替换为自己的 SSH 别名。首次需在 Prowlarr 添加并测试索引源。

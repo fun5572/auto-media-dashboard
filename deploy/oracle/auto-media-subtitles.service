@@ -1,0 +1,18 @@
+[Unit]
+Description=Match Chinese subtitles for regular movies and episodes on Drive
+Wants=network-online.target
+After=network-online.target auto-media-drive.service docker.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/srv/auto-media
+ExecCondition=/usr/bin/mountpoint -q drive/media
+ExecStart=/usr/bin/python3 -B app/deploy/oracle/subtitles.py
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/auto-media/drive /srv/auto-media/state/subtitles
+UMask=0077
+TimeoutStartSec=1h
