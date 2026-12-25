@@ -9,6 +9,9 @@ Type=notify
 User=ubuntu
 WorkingDirectory=/srv/auto-media
 Environment=RCLONE_CONFIG=/srv/auto-media/secrets/rclone.conf
+Environment=RCLONE_TPSLIMIT=1
+Environment=RCLONE_TRANSFERS=1
+Environment=RCLONE_BWLIMIT=20M:off
 ExecStart=/srv/auto-media/bin/rclone mount gdrive:AutoMedia /srv/auto-media/drive/media \
   --cache-dir=/srv/auto-media/state/cache --vfs-cache-mode=writes \
   --vfs-cache-max-age=30m --vfs-cache-min-free-space=12G \

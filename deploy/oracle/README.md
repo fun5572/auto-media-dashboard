@@ -37,6 +37,10 @@ bin/rclone config
 
 创建名为 `gdrive` 的 Google Drive 远端，选择 `drive.file` 并完成授权。该范围只允许访问授权应用创建或获准访问的文件。长期运行建议使用[自己的 OAuth 客户端](https://rclone.org/drive/#making-your-own-client-id)。
 
+在 `secrets/rclone.conf` 的 `[gdrive]` 段设置 `chunk_size = 32M`。挂载服务每次写回一个文件，上传限速 20 MiB/s，每秒最多发起一个 HTTP 请求。已有待上传文件时保持远端名称和缓存路径不变。在 rclone 1.76.1 中，用命令行或环境变量覆盖 Drive 分块大小会给远端名称追加后缀，使挂载找不到原有写缓存。
+
+遇到 429 时保留 `state/cache`，先用 `bin/rclone lsjson -R --files-only --hash gdrive:AutoMedia/Movies` 核对云端文件及校验值。挂载目录可能显示还未上传的文件。rclone 的分块重试不保证在整次传输失败后保留进度。如需单独恢复，先避免原队列并发写回，再按 [Google Drive 续传协议](https://developers.google.com/workspace/drive/api/guides/manage-uploads#resume-upload)保存会话并查询已接收范围。上传会话地址需要保密。
+
 ```sh
 bin/rclone mkdir gdrive:AutoMedia/Movies
 bin/rclone mkdir gdrive:AutoMedia/TV
