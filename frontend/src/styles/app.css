@@ -235,7 +235,7 @@ textarea {
 .traffic-meter button { cursor: help; font-family: inherit; white-space: nowrap; }
 .traffic-meter button svg { color: var(--accent); }
 #traffic-detail {
-  position: absolute; top: calc(100% + 9px); left: 0; width: min(272px, 84vw);
+  position: absolute; top: calc(100% + 9px); left: 0; width: min(296px, 84vw);
   display: none; padding: 15px; border-radius: var(--radius-md); z-index: 5;
   background: var(--bg-elevated); border: 1px solid var(--border-medium);
   font-size: 12px; color: var(--text-secondary); box-shadow: var(--shadow-modal);
@@ -246,6 +246,16 @@ textarea {
 #traffic-detail div { display: flex; justify-content: space-between; margin: 4px 0; }
 #traffic-detail strong { color: var(--text-primary); font-family: var(--font-mono); }
 #traffic-detail p { margin: 8px 0 0; }
+#traffic-detail progress {
+  display: block; width: 100%; height: 7px; margin: 8px 0 5px;
+  appearance: none; border: 0; border-radius: 5px; overflow: hidden;
+  background: var(--border-medium);
+}
+#traffic-detail progress::-webkit-progress-bar { background: transparent; }
+#traffic-detail progress::-webkit-progress-value { background: var(--accent); border-radius: 5px; }
+#traffic-detail progress::-moz-progress-bar { background: var(--accent); }
+#traffic-detail .quota-caption { font-size: 11px; }
+#traffic-detail .monthly-cost { margin: 12px 0 6px; padding-top: 10px; border-top: 1px solid var(--border-medium); }
 #traffic-detail .partial { color: var(--amber); }
 .topbar-inner.container { padding-inline: 18px; }
 .topbar-inner .search-trigger { min-width: 140px; }

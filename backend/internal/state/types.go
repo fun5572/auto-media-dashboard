@@ -23,12 +23,19 @@ type GDriveStatus struct {
 	Error      string   `json:"error,omitempty"`
 }
 
+type Billing struct {
+	Currency string   `json:"currency,omitempty"`
+	Amount   *float64 `json:"amount,omitempty"`
+	EgressGB *float64 `json:"egressGB,omitempty"`
+}
+
 type Traffic struct {
 	Since     time.Time `json:"since"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	Partial   bool      `json:"partial"`
 	Inbound   uint64    `json:"inbound"`
 	Outbound  uint64    `json:"outbound"`
+	Billing   *Billing  `json:"billing,omitempty"`
 }
 
 type HostInfo struct {

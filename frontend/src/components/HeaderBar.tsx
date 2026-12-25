@@ -7,25 +7,44 @@ function trafficSize(bytes: number) {
   return (bytes / unit).toFixed(unit === 1e6 ? 1 : 2) + (unit === 1e12 ? ' TB' : unit === 1e9 ? ' GB' : ' MB');
 }
 
+// OCI PAYG tier B93455, in the billing API's GB units.
+const freeEgressGB = 10 * 1024;
+
 function MonthlyTraffic({ traffic }: { traffic: NonNullable<HostInfo['traffic']> }) {
-  const start = traffic.since.slice(0, 10);
+  const { billing } = traffic;
+  const used = billing?.egressGB;
+  const available = used == null ? null : Math.max(0, Math.min(100, 100 * (1 - used / freeEgressGB)));
+  const percent = available == null ? '' : available.toLocaleString('zh-CN', { maximumFractionDigits: 3 }) + '%';
   const updated = new Date(traffic.updatedAt);
   const stale = Date.now() - updated.getTime() > 35 * 60_000;
   return (
     <div className="traffic-meter">
       <button type="button" className="sys-pill" aria-describedby="traffic-detail">
         <CloudUpload size={14} />
-        <span>本月出站</span>
-        <strong className="mono">{(stale || traffic.partial) && '≈'}{trafficSize(traffic.outbound)}</strong>
+        <span>{available == null ? '本机出站' : '出站可用'}</span>
+        <strong className="mono">
+          {(stale || (available == null && traffic.partial)) && '≈'}
+          {available == null ? trafficSize(traffic.outbound) : percent}
+        </strong>
       </button>
       <div role="tooltip" id="traffic-detail">
-        <b>Oracle 主网卡流量</b>
-        <div>出站 <strong>{trafficSize(traffic.outbound)}</strong></div>
-        <div>入站 <strong>{trafficSize(traffic.inbound)}</strong></div>
-        <p>{start} 起，按 UTC 自然月统计。</p>
-        <p className={stale ? 'partial' : ''}>{stale && '更新延迟 · '}更新于 {updated.toLocaleString('zh-CN', { hour12: false })}</p>
-        {traffic.partial && <p className="partial">本月部分时段缺少数据。</p>}
-        <p>数据来自 OCI 监控，包含整台主机的流量。计费以 OCI 账单为准。</p>
+        <b>Oracle 本月用量</b>
+        {available != null && used != null && (
+          <>
+            <div>公网出站可用 <strong>{percent}</strong></div>
+            <progress aria-label="公网出站可用比例" value={available} max={100} />
+            <div className="quota-caption"><span>已用 {used.toFixed(2)} GB</span><span>免费额度 10 TB</span></div>
+          </>
+        )}
+        <div className="monthly-cost">
+          账号本月费用
+          <strong>{billing?.amount != null && billing.currency
+            ? `${billing.currency} ${billing.amount.toFixed(2)}` : '暂无数据'}</strong>
+        </div>
+        <div>本机出站 / 入站 <strong>{trafficSize(traffic.outbound)} / {trafficSize(traffic.inbound)}</strong></div>
+        {traffic.partial && <p className="partial">本机部分时段缺少数据。</p>}
+        <p className={stale ? 'partial' : ''}>{stale && '更新延迟 · '}查询于 {updated.toLocaleString('zh-CN', { hour12: false })}</p>
+        <p>按 UTC 自然月统计。OCI 用量和费用可能延迟 48 小时，以账单为准。</p>
       </div>
     </div>
   );

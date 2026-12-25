@@ -12,13 +12,16 @@
 
 通过 HTTPS 反向代理到 `127.0.0.1:3000`，保留原始 Host，覆盖 `X-Real-IP` 为客户端地址，使用 `Referrer-Policy: same-origin`。写入请求须带同源 Origin。登录会话有效期最长为 12 小时，勾选保持登录后为 7 天，重启面板后失效。不要在代理上叠加 HTTP Basic 认证。
 
-在 OCI 身份策略中用部署实例的 OCID 替换占位符。下列策略只允许该实例查询租户的虚拟网络汇总指标。可按实际资源所在区间进一步限制范围。无需管理员密钥。
+在 OCI 身份策略中用部署实例的 OCID 替换占位符。第一条策略允许该实例查询虚拟网络汇总指标。第二条允许该实例读取租户级费用和用量汇总，仅在需要出站额度与费用时添加。无需管理员密钥。
 
 ```text
 Allow any-user to read metrics in tenancy where all {request.instance.id = '<instance-ocid>', target.metrics.namespace = 'oci_vcn', request.operation = 'SummarizeMetricsData'}
+Allow any-user to read usage-report in tenancy where all {request.instance.id = '<instance-ocid>', request.operation = 'RequestSummarizedUsages'}
 ```
 
 `traffic` 容器每 15 分钟用实例身份查询[主网卡指标](https://docs.oracle.com/en-us/iaas/Content/Network/Reference/vnicmetrics.htm)，汇总 UTC 月初以来的出站和入站字节。面板只读 `state/traffic/traffic.json`。数字涵盖该网卡所有服务，包括内网流量，与账单公网出站口径有差异。首个样本到达前隐藏，部分时段缺失或超过 35 分钟未更新时标记为近似值。用 `docker compose logs traffic` 查看采集故障。
+
+出站可用比例按账号在[新加坡所属计费区的公网出站用量](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B93455&currencyCode=SGD)计算。该区为亚太、日本和南美，SKU 为 `B93455`，每月免费 10,240 GB。费用为账号所有服务当月的已上报金额，币种由 OCI 返回。[成本分析](https://docs.oracle.com/en-us/iaas/Content/Billing/Concepts/costanalysisoverview.htm)可能延迟 48 小时。缺少用量时只展示本机流量，无法获取同一币种的费用时显示“暂无数据”。
 
 ## 初始化
 

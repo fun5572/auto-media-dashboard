@@ -20,7 +20,14 @@ export interface GDriveStatus {
 }
 
 export interface HostInfo {
-  traffic?: { since: string; updatedAt: string; partial: boolean; inbound: number; outbound: number };
+  traffic?: {
+    since: string;
+    updatedAt: string;
+    partial: boolean;
+    inbound: number;
+    outbound: number;
+    billing?: { currency?: string; amount?: number; egressGB?: number };
+  };
   configuredIp: string;
   hostname: string;
   uptimeSec: number;
