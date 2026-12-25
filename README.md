@@ -1,5 +1,7 @@
 # Auto Media Dashboard (Port 3000)
 
+> **分开部署**　云端负责搜索、下载和上传，家里的 Jellyfin 独立读网盘。请按 [Oracle 部署说明](deploy/oracle/README.md) 操作。下文为上游一体化配置。
+
 一个面向 **Prowlarr + Radarr + Sonarr + qBittorrent + Aria2 + Rclone (Google Drive) + Jellyfin** 的 **高性能全链路影音自动化控制台**。
 
 相比原版静态 Homepage 面板，2.0 版本以 **Go 1.24 零依赖原生后端 + React/Vite 极速单页控制台** 重构，实现 **亚毫秒级接口响应** 与 **一屏可操作控制中心**。

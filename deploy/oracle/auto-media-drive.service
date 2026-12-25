@@ -1,0 +1,21 @@
+[Unit]
+Description=Auto Media Google Drive library
+Wants=network-online.target
+After=network-online.target
+Before=auto-media-upload.service
+
+[Service]
+Type=notify
+User=ubuntu
+WorkingDirectory=/srv/auto-media
+Environment=RCLONE_CONFIG=/srv/auto-media/secrets/rclone.conf
+ExecStart=/srv/auto-media/bin/rclone mount gdrive:AutoMedia /srv/auto-media/drive/media \
+  --cache-dir=/srv/auto-media/state/cache --vfs-cache-mode=writes \
+  --vfs-cache-max-age=30m --vfs-cache-min-free-space=12G \
+  --poll-interval=1m --umask=077 --log-level=ERROR
+ExecStop=/usr/bin/fusermount3 -u /srv/auto-media/drive/media
+Restart=on-failure
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target

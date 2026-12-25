@@ -44,7 +44,10 @@ type Config struct {
 }
 
 func Load() Config {
-	containersRaw := envOr("MONITOR_CONTAINERS", "prowlarr,radarr,sonarr,homepage")
+	containersRaw, set := os.LookupEnv("MONITOR_CONTAINERS")
+	if !set {
+		containersRaw = "prowlarr,radarr,sonarr,homepage"
+	}
 	var containers []string
 	for _, c := range strings.Split(containersRaw, ",") {
 		c = strings.TrimSpace(c)
@@ -53,7 +56,7 @@ func Load() Config {
 		}
 	}
 
-	return Config{
+	cfg := Config{
 		Port:              envOr("PORT", "3000"),
 		HealthPort:        envOr("HEALTH_PORT", "9999"),
 		HostIP:            envOr("HOMEPAGE_VAR_HOST_IP", ""),
@@ -89,6 +92,13 @@ func Load() Config {
 		AriaNgExternalPort:   envInt("ARIANG_EXTERNAL_PORT", 6880),
 		JellyfinExternalPort: envInt("JELLYFIN_EXTERNAL_PORT", 8096),
 	}
+	if strings.EqualFold(os.Getenv("JELLYFIN_ENABLED"), "false") {
+		cfg.JellyfinURL, cfg.JellyfinKey, cfg.JellyfinExternalPort = "", "", 0
+	}
+	if os.Getenv("ARIANG_EXTERNAL_PORT") == "0" {
+		cfg.AriaNgExternalPort = 0
+	}
+	return cfg
 }
 
 func envOr(key, fallback string) string {

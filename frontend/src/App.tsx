@@ -283,7 +283,7 @@ export function App() {
             onClick={() => setTab('library')}
           >
             <Film size={15} />
-            <span>媒体库 & Jellyfin</span>
+            <span>{data?.services.jellyfin.configured ? '媒体库 & Jellyfin' : '入库记录'}</span>
             <span className="tab-badge">{data.library.length}</span>
           </button>
         </div>

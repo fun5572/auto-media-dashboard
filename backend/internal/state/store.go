@@ -110,8 +110,26 @@ func (s *Store) recomputeHealthLocked() {
 			svcOk++
 		}
 	}
-	snap.Health.ServicesOnline = svcOk
 	snap.Health.ServicesTotal = len(snap.Health.Containers)
+	if snap.Health.ServicesTotal == 0 {
+		// A split deployment can monitor the APIs without granting access to Docker.
+		count := func(configured, online bool) {
+			if configured {
+				snap.Health.ServicesTotal++
+				if online {
+					svcOk++
+				}
+			}
+		}
+		svc := snap.Services
+		count(svc.Prowlarr.Configured, svc.Prowlarr.Online)
+		count(svc.Radarr.Configured, svc.Radarr.Online)
+		count(svc.Sonarr.Configured, svc.Sonarr.Online)
+		count(svc.QBittorrent.Configured, svc.QBittorrent.Online)
+		count(svc.Aria2.Configured, svc.Aria2.Online)
+		count(svc.Jellyfin.Configured, svc.Jellyfin.Online)
+	}
+	snap.Health.ServicesOnline = svcOk
 
 	snap.Health.IndexersOk = snap.Services.Prowlarr.IndexersHealthy
 	snap.Health.IndexersTotal = snap.Services.Prowlarr.IndexersEnabled

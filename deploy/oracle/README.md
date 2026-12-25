@@ -1,0 +1,52 @@
+# 云端下载与家庭播放分开部署
+
+云端运行 Dashboard、Prowlarr、Radarr、Sonarr、qBittorrent 和 Aria2。宿主机用 rclone 挂载 Google Drive。面板设置 `JELLYFIN_ENABLED=false`，不访问家庭服务，不需要 Jellyfin 密钥。播放时由家里的媒体服务器直接读取 Google Drive。
+
+## 数据和权限
+
+- 面板手动下载的电影、剧集分别进入 `AutoMedia/Movies` 和 `AutoMedia/TV`。上传服务每分钟检查一次下载器，校验远端文件大小和 MD5 后才删除对应本地文件。qBittorrent 未分类的任务默认按电影处理。Aria2 已完成记录在重启后可能消失，异常重启后需检查本地下载目录。
+- Radarr 和 Sonarr 自己管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
+- 面板没有独立登录保护。所有发布端口仅绑定回环，不要直接转发到公网。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
+
+## 初始化
+
+以下模板适用于 Ubuntu、Python 3.11+、FUSE 3、Docker Compose v2 和用户 `ubuntu`。在该用户拥有的 `/srv/auto-media` 下放置源码目录 `app` 和已校验的可执行文件 `bin/rclone`。运行目录必须在仓库外。宿主机的 `drive` 所在挂载点须支持共享传播。
+
+```sh
+cd /srv/auto-media
+cp app/deploy/oracle/compose.yaml .
+python3 app/deploy/oracle/init.py
+export RCLONE_CONFIG="$PWD/secrets/rclone.conf"
+bin/rclone config
+```
+
+创建名为 `gdrive` 的 Google Drive 远端，选择 `drive.file` 并完成授权。该范围只允许访问授权应用创建或获准访问的文件。长期运行建议使用[自己的 OAuth 客户端](https://rclone.org/drive/#making-your-own-client-id)。
+
+```sh
+bin/rclone mkdir gdrive:AutoMedia/Movies
+bin/rclone mkdir gdrive:AutoMedia/TV
+sudo install -m 644 app/deploy/oracle/auto-media-* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now auto-media-drive.service
+mountpoint drive/media && docker compose up -d --build qbittorrent aria2 prowlarr radarr sonarr
+```
+
+确认三个管理服务已完成启动且生成了各自的 `state/*/config.xml` 后运行以下命令。
+
+```sh
+python3 app/deploy/oracle/configure.py
+docker compose up -d --build dashboard
+sudo systemctl enable --now auto-media-upload.timer
+docker compose ps
+curl -fsS http://127.0.0.1:3000/healthz
+```
+
+通过 SSH 端口转发访问。将命令末尾的 `my-server` 替换为自己的 SSH 别名。首次需在 Prowlarr 添加并测试索引源。
+
+```sh
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 -L 127.0.0.1:8090:127.0.0.1:8090 \
+  -L 127.0.0.1:9696:127.0.0.1:9696 -L 127.0.0.1:7878:127.0.0.1:7878 \
+  -L 127.0.0.1:8989:127.0.0.1:8989 my-server
+```
+
+打开 [面板](http://127.0.0.1:3000/)。qBittorrent、Prowlarr、Radarr、Sonarr 默认用户名为 `admin`。密码由宿主机随机生成，分别保存在 `secrets/dashboard.env` 和 `secrets/<服务名>.password`。不要公开 `secrets`、`state`、日志或展开后的 Compose 配置。

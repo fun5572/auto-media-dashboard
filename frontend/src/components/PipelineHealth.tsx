@@ -24,6 +24,7 @@ export function PipelineHealth({ data, onViewLogs, onToast }: Props) {
 
   const { health, host, services } = data;
   const gdrive = host.gdrive;
+  const hasContainers = health.containers.length > 0;
 
   const handleTestIndexers = async () => {
     setTestingIdx(true);
@@ -56,7 +57,7 @@ export function PipelineHealth({ data, onViewLogs, onToast }: Props) {
       <div className="pipeline-strip">
         <div className="pipe-node">
           <div className="pipe-node-top">
-            <span>1. 容器集群</span>
+            <span>1. {hasContainers ? '容器集群' : '服务连接'}</span>
             <span
               className={`badge ${
                 health.servicesOnline === health.servicesTotal && health.servicesTotal > 0
@@ -70,7 +71,7 @@ export function PipelineHealth({ data, onViewLogs, onToast }: Props) {
           <div className="pipe-node-val">
             {health.servicesOnline === health.servicesTotal ? '全部正常' : '存在异常'}
           </div>
-          <div className="pipe-node-sub">Docker Engine 实时监控</div>
+          <div className="pipe-node-sub">{hasContainers ? 'Docker Engine 实时监控' : '服务 API 实时检测'}</div>
         </div>
 
         <div className="pipe-node">
@@ -135,9 +136,9 @@ export function PipelineHealth({ data, onViewLogs, onToast }: Props) {
           <div className="panel-header">
             <h2 className="panel-title">
               <Container size={16} />
-              容器状态与全链路告警
+              {hasContainers ? '容器状态与全链路告警' : '服务告警'}
             </h2>
-            <span className="badge neutral">{health.containers.length} 个托管容器</span>
+            {hasContainers && <span className="badge neutral">{health.containers.length} 个托管容器</span>}
           </div>
           <div className="panel-body stack-md">
             <div className="list-rows">
@@ -176,7 +177,7 @@ export function PipelineHealth({ data, onViewLogs, onToast }: Props) {
                 </div>
               ))}
               {health.containers.length === 0 && (
-                <div className="empty-state">暂未检测到容器（请检查 docker.sock 挂载）</div>
+                <div className="empty-state">未连接 Docker，容器日志和重启功能已停用。</div>
               )}
             </div>
 

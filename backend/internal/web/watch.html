@@ -255,7 +255,7 @@
     </div>
     <div class="header-actions">
       <button id="nativeSettingsBtn" class="header-link" type="button">设置</button>
-      <a id="jfHeaderBtn" class="header-link" href="#" target="_blank">打开播放器</a>
+      <a id="jfHeaderBtn" style="display:none" class="header-link" href="#" target="_blank">打开播放器</a>
     </div>
   </header>
 
@@ -268,7 +268,7 @@
     <!-- TAB 1: Library -->
     <section id="view-library">
       <div class="chips">
-        <button class="chip active" data-lib="all" onclick="setLibFilter('all', this)">全部可看</button>
+        <button class="chip active" data-lib="all" onclick="setLibFilter('all', this)">全部入库</button>
         <button class="chip" data-lib="radarr" onclick="setLibFilter('radarr', this)">电影</button>
         <button class="chip" data-lib="sonarr" onclick="setLibFilter('sonarr', this)">电视剧</button>
       </div>
@@ -324,6 +324,10 @@
 
     const hostIp = location.hostname || '127.0.0.1';
     const proto = location.protocol === 'https:' ? 'https:' : 'http:';
+
+    function hasPlayer() {
+      return Boolean(snap?.services?.jellyfin?.configured);
+    }
 
     function jfBase() {
       const port = (snap && snap.services && snap.services.jellyfin && snap.services.jellyfin.externalPort) || 8096;
@@ -396,14 +400,14 @@
       }
       grid.innerHTML = list.map(it => {
         const isMovie = it.service === 'radarr';
-        const sub = isMovie ? (it.sizeOnDisk > 0 ? fmtBytes(it.sizeOnDisk) : '可观看') : (it.episodes || '剧集');
+        const sub = isMovie ? (it.sizeOnDisk > 0 ? fmtBytes(it.sizeOnDisk) : '已入库') : (it.episodes || '剧集');
         return `
-          <a class="poster-card" href="${watchUrl(it)}" target="_blank" rel="noreferrer">
+          <a class="poster-card" ${hasPlayer() ? `href="${watchUrl(it)}"` : ''} target="_blank" rel="noreferrer">
             <div class="poster-wrap">
               ${it.posterUrl ? `<img src="${esc(it.posterUrl)}" loading="lazy" alt="${esc(it.title)}" />` : `<div class="poster-fallback">${isMovie ? '🎬' : '📺'}</div>`}
               <span class="tag ${isMovie ? 'movie' : 'tv'}">${isMovie ? '电影' : '剧集'}</span>
               ${it.rating ? `<span class="rating">★ ${Number(it.rating).toFixed(1)}</span>` : ''}
-              <span class="play-pill">▶ 观看</span>
+              ${hasPlayer() ? '<span class="play-pill">▶ 观看</span>' : ''}
             </div>
             <div class="card-body">
               <div class="card-title">${esc(it.title)}</div>
@@ -507,7 +511,7 @@
         const r = await fetch('/api/radarr/add', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({ movie: it.raw, qualityProfileId: prof, rootFolderPath: root })
+          body: JSON.stringify({ raw: it.raw, qualityProfileId: prof, rootFolderPath: root })
         });
         if (!r.ok) throw new Error(await r.text());
         btn.className = 'btn done'; btn.textContent = '已开始下载';
@@ -530,8 +534,8 @@
       out.innerHTML = '<div class="empty">正在同时搜索片库与国内外片源...</div>';
       try {
         const [lookup, prowlarr] = await Promise.all([
-          fetch('/api/lookup?type=all&q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
-          fetch('/api/prowlarr/search?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
+          fetch('/api/search/lookup?type=all&q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
+          fetch('/api/search/prowlarr?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => []),
         ]);
         window.__lookupList = lookup || [];
         window.__prowList = (prowlarr || []).slice(0, 15);
@@ -540,15 +544,15 @@
         // Ready-to-watch local matches
         const local = ((snap && snap.library) || []).filter(it => (it.hasFile || it.sizeOnDisk > 0) && it.title.toLowerCase().includes(q.toLowerCase()));
         if (local.length) {
-          html += '<div class="section-title">片库已有，点一下直接看</div>';
+          html += '<div class="section-title">片库已有</div>';
           html += local.map(it => `
             <div class="row-card">
               ${it.posterUrl ? `<img class="row-poster" src="${esc(it.posterUrl)}" />` : `<div class="row-poster" style="display:grid;place-items:center">🎬</div>`}
               <div class="row-main">
                 <div class="row-title">${esc(it.title)} (${it.year || ''})</div>
-                <div class="row-sub">${it.service === 'radarr' ? '电影' : '电视剧'} · 已在云盘中</div>
+                <div class="row-sub">${it.service === 'radarr' ? '电影' : '电视剧'} · 已入库</div>
               </div>
-              <div class="row-action"><a class="btn done" style="text-decoration:none;display:inline-block" href="${watchUrl(it)}" target="_blank">播放</a></div>
+              ${hasPlayer() ? `<div class="row-action"><a class="btn done" href="${watchUrl(it)}" target="_blank" rel="noreferrer">播放</a></div>` : ''}
             </div>`).join('');
         }
 
@@ -602,12 +606,12 @@
         if (it.service === 'radarr') {
           const prof = (snap && snap.services.radarr.qualityProfiles[0]?.id) || 1;
           const root = (snap && snap.services.radarr.rootFolders[0]?.path) || '/movies';
-          const r = await fetch('/api/radarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ movie: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
+          const r = await fetch('/api/radarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ raw: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
           if (!r.ok) throw new Error();
         } else {
           const prof = (snap && snap.services.sonarr.qualityProfiles[0]?.id) || 1;
           const root = (snap && snap.services.sonarr.rootFolders[0]?.path) || '/tv';
-          const r = await fetch('/api/sonarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ series: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
+          const r = await fetch('/api/sonarr/add', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ raw: it.raw, qualityProfileId: prof, rootFolderPath: root }) });
           if (!r.ok) throw new Error();
         }
         btn.className = 'btn done'; btn.textContent = '已加入';
@@ -659,7 +663,9 @@
       try {
         const d = await fetch('/api/snapshot').then(r => r.json());
         snap = d;
-        document.getElementById('jfHeaderBtn').href = jfBase();
+        const player = document.getElementById('jfHeaderBtn');
+        player.style.display = hasPlayer() ? '' : 'none';
+        if (hasPlayer()) player.href = jfBase();
         renderLibrary();
         renderProgress();
       } catch {}

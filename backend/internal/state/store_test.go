@@ -82,3 +82,16 @@ func BenchmarkStoreGet(b *testing.B) {
 		}
 	})
 }
+
+func TestHealthWithoutDockerSocket(t *testing.T) {
+	store := NewStore("", false)
+	store.Update(func(s *DashboardSnapshot, _ *[]SpeedPoint) {
+		s.Host.GDrive.Status = "online"
+		s.Services.Prowlarr = ProwlarrState{Configured: true, Online: true}
+		s.Services.QBittorrent = QBState{Configured: true}
+	})
+	health := store.Get().Snapshot.Health
+	if health.ServicesTotal != 2 || health.ServicesOnline != 1 || health.Overall != "critical" {
+		t.Fatalf("expected health of configured services, got %+v", health)
+	}
+}

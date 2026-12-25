@@ -35,8 +35,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
 
   return (
     <div className="stack-md">
-      {/* Jellyfin Live Spotlight */}
-      <div className="panel">
+      {jellyfin.configured && <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">
             <PlayCircle size={16} color="var(--accent)" />
@@ -78,7 +77,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Radarr + Sonarr Local Library Browser */}
       <div className="panel">
@@ -126,12 +125,12 @@ export function LibraryMedia({ data, hostIp }: Props) {
               return (
                 <a
                   key={`${it.service}-${it.id}`}
-                  href={watchUrl}
+                  href={jellyfin.configured ? watchUrl : undefined}
                   target="_blank"
                   rel="noreferrer"
                   className="media-card"
-                  title={`在 Jellyfin 中观看《${it.title}》`}
-                  style={{ textDecoration: 'none', color: 'inherit', cursor: 'pointer' }}
+                  title={jellyfin.configured ? `在 Jellyfin 中观看《${it.title}》` : it.title}
+                  style={{ textDecoration: 'none', color: 'inherit', cursor: jellyfin.configured ? 'pointer' : 'default' }}
                 >
                   <div className="media-poster">
                     {it.posterUrl ? (

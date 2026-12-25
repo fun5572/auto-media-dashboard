@@ -10,12 +10,18 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"auto-media-dashboard/internal/config"
 	"auto-media-dashboard/internal/state"
 )
+
+// API keys and replayable login/RPC bodies must never follow a service redirect.
+func rejectServiceRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}
 
 type ArrCollector struct {
 	cfg    config.Config
@@ -31,8 +37,9 @@ func NewArrCollector(cfg config.Config) *ArrCollector {
 	return &ArrCollector{
 		cfg: cfg,
 		client: &http.Client{
-			Transport: transport,
-			Timeout:   5 * time.Second,
+			CheckRedirect: rejectServiceRedirect,
+			Transport:     transport,
+			Timeout:       5 * time.Second,
 		},
 	}
 }
@@ -986,7 +993,8 @@ func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]Prow
 		return nil, err
 	}
 	req.Header.Set("X-Api-Key", a.cfg.ProwlarrKey)
-	client := &http.Client{Transport: a.client.Transport, Timeout: 15 * time.Second}
+	client := *a.client
+	client.Timeout = 15 * time.Second
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -1000,6 +1008,13 @@ func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]Prow
 		return nil, err
 	}
 	for i := range results {
+		// Prowlarr can return authenticated proxy links; don't surface them to clients.
+		r := &results[i]
+		for _, link := range []*string{&r.DownloadURL, &r.MagnetURL, &r.InfoURL, &r.GUID} {
+			if strings.Contains(*link, a.cfg.ProwlarrKey) {
+				*link = ""
+			}
+		}
 		if results[i].MagnetURL == "" && results[i].InfoHash != "" {
 			results[i].MagnetURL = fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", results[i].InfoHash, url.QueryEscape(results[i].Title))
 		}

@@ -24,6 +24,7 @@ func NewJellyfinCollector(cfg config.Config) *JellyfinCollector {
 	return &JellyfinCollector{
 		cfg: cfg,
 		client: &http.Client{
+			CheckRedirect: rejectServiceRedirect,
 			Transport: &http.Transport{
 				MaxIdleConns:        16,
 				MaxIdleConnsPerHost: 8,
@@ -63,11 +64,15 @@ func (j *JellyfinCollector) doGet(ctx context.Context, base, path string, out in
 
 func (j *JellyfinCollector) Collect(ctx context.Context) state.JellyfinState {
 	st := state.JellyfinState{
-		Configured:   true,
+		Configured:   j.cfg.JellyfinURL != "",
 		HasKey:       j.cfg.JellyfinKey != "",
 		ExternalPort: j.cfg.JellyfinExternalPort,
 		Sessions:     []state.JellyfinSession{},
 		RecentItems:  []state.JellyfinItem{},
+	}
+
+	if !st.Configured {
+		return st
 	}
 
 	j.mu.Lock()

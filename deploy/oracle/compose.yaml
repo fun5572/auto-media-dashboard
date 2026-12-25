@@ -1,0 +1,94 @@
+name: auto-media
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "3"}
+
+x-linuxserver: &linuxserver
+  <<: *service
+  environment: &user
+    PUID: ${MEDIA_UID:?}
+    PGID: ${MEDIA_GID:?}
+    TZ: Asia/Shanghai
+    UMASK: "027"
+
+services:
+  qbittorrent:
+    <<: *linuxserver
+    image: lscr.io/linuxserver/qbittorrent@sha256:9bcd82a33cb07a1e22b132f3cc68bb3ac999442da8bed17728d5cf1f4b3eb5af
+    environment:
+      <<: *user
+      WEBUI_PORT: "8090"
+    ports: ["127.0.0.1:8090:8090"]
+    volumes:
+      - ./state/qb:/config
+      - ./downloads/qb:/downloads
+      - ./downloads/qb:/opt/qbittorrent/downloads
+
+  aria2:
+    <<: *service
+    build:
+      context: ./app/deploy/oracle
+      dockerfile: Dockerfile.aria2
+    user: "${MEDIA_UID}:${MEDIA_GID}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports: ["127.0.0.1:6800:6800"]
+    volumes:
+      - ./secrets/aria2.conf:/etc/aria2.conf:ro
+      - ./state/aria2:/state
+      - ./downloads/aria2:/opt/aria2/downloads
+
+  prowlarr:
+    <<: *linuxserver
+    image: lscr.io/linuxserver/prowlarr@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
+    ports: ["127.0.0.1:9696:9696"]
+    volumes:
+      - ./state/prowlarr:/config
+
+  radarr:
+    <<: *linuxserver
+    image: lscr.io/linuxserver/radarr@sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d
+    ports: ["127.0.0.1:7878:7878"]
+    volumes:
+      - ./state/radarr:/config
+      - ./downloads/qb:/downloads
+      - ./drive:/library:rslave
+
+  sonarr:
+    <<: *linuxserver
+    image: lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
+    ports: ["127.0.0.1:8989:8989"]
+    volumes:
+      - ./state/sonarr:/config
+      - ./downloads/qb:/downloads
+      - ./drive:/library:rslave
+
+  dashboard:
+    <<: *service
+    build: ./app
+    user: "${MEDIA_UID}:${MEDIA_GID}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: ./secrets/dashboard.env
+    environment:
+      TZ: Asia/Shanghai
+      JELLYFIN_ENABLED: "false"
+      QB_INTERNAL_URL: http://qbittorrent:8090
+      ARIA2_INTERNAL_URL: http://aria2:6800/jsonrpc
+      GDRIVE_MOUNT_PATH: /library/media
+      MONITOR_CONTAINERS: ""
+      ARIANG_EXTERNAL_PORT: "0"
+      RCLONE_RC_URL: http://127.0.0.1:5572
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./state/dashboard:/app/data
+      - ./drive:/library:ro,rslave
+      - ./logs:/logs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3

@@ -1,0 +1,3 @@
+FROM alpine:3.23
+RUN apk add --no-cache aria2 ca-certificates
+ENTRYPOINT ["aria2c", "--conf-path=/etc/aria2.conf"]

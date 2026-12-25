@@ -410,6 +410,7 @@ func (e *Engine) checkAndRunScheduledSync(ctx context.Context) {
 	lastNorm, _ := time.Parse(time.RFC3339, e.st.LastNormalSync)
 	lastAdult, _ := time.Parse(time.RFC3339, e.st.LastAdultSync)
 	normEmpty := len(e.st.NormalSections) == 0
+	adultEnabled := e.st.AdultPinHash != ""
 	adultEmpty := len(e.st.AdultSections) == 0
 	adultUntranslated := false
 	for _, list := range e.st.AdultSections {
@@ -430,7 +431,7 @@ func (e *Engine) checkAndRunScheduledSync(ctx context.Context) {
 			log.Printf("[magnet-scheduler] normal feed sync error: %v", err)
 		}
 	}
-	if adultEmpty || adultUntranslated || lastAdult.IsZero() || time.Since(lastAdult) >= interval {
+	if adultEnabled && (adultEmpty || adultUntranslated || lastAdult.IsZero() || time.Since(lastAdult) >= interval) {
 		if err := e.RefreshFeeds(ctx, "adult"); err != nil {
 			log.Printf("[magnet-scheduler] adult feed sync error: %v", err)
 		}

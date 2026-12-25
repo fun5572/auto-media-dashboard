@@ -75,12 +75,12 @@ export function ServiceDock({ data, hostIp }: Props) {
     },
     {
       id: 'aria2',
-      name: 'AriaNg (Aria2)',
+      name: aria2.externalPort ? 'AriaNg (Aria2)' : 'Aria2',
       desc: '直链与磁力引擎',
       online: aria2.online,
       configured: aria2.configured,
       lat: aria2.latencyMs,
-      url: `${proto}://${hostIp}:${aria2.externalPort || 6880}`,
+      url: aria2.externalPort ? `${proto}://${hostIp}:${aria2.externalPort}` : undefined,
       m1Label: '实时下载',
       m1Val: aria2.online ? formatSpeed(aria2.dlSpeed) : aria2.configured ? '离线' : '未配置',
       m2Label: '活动/等待',
@@ -104,7 +104,7 @@ export function ServiceDock({ data, hostIp }: Props) {
   return (
     <section className="stack-md">
       <div className="services-grid">
-        {cards.map((c) => (
+        {cards.filter((c) => c.id !== 'jellyfin' || c.configured).map((c) => (
           <a
             key={c.id}
             href={c.url}
@@ -139,9 +139,7 @@ export function ServiceDock({ data, hostIp }: Props) {
 
             <div className="service-foot">
               <span>{c.desc}</span>
-              <span className="launch-link">
-                打开 <ExternalLink size={11} />
-              </span>
+              {c.url && <span className="launch-link">打开 <ExternalLink size={11} /></span>}
             </div>
           </a>
         ))}

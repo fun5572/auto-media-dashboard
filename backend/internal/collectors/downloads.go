@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"auto-media-dashboard/internal/config"
@@ -24,7 +25,7 @@ type DownloadsCollector struct {
 	qbClient *http.Client
 	arClient *http.Client
 	qbAuthMu sync.Mutex
-	qbAuthed bool
+	qbAuthed atomic.Bool
 }
 
 func NewDownloadsCollector(cfg config.Config) *DownloadsCollector {
@@ -37,13 +38,15 @@ func NewDownloadsCollector(cfg config.Config) *DownloadsCollector {
 	return &DownloadsCollector{
 		cfg: cfg,
 		qbClient: &http.Client{
-			Transport: transport,
-			Jar:       jar,
-			Timeout:   4 * time.Second,
+			CheckRedirect: rejectServiceRedirect,
+			Transport:     transport,
+			Jar:           jar,
+			Timeout:       4 * time.Second,
 		},
 		arClient: &http.Client{
-			Transport: transport,
-			Timeout:   4 * time.Second,
+			CheckRedirect: rejectServiceRedirect,
+			Transport:     transport,
+			Timeout:       4 * time.Second,
 		},
 	}
 }
@@ -93,15 +96,15 @@ func (d *DownloadsCollector) loginQB(ctx context.Context) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-	if resp.StatusCode != 200 || !strings.Contains(string(body), "Ok.") {
+	if resp.StatusCode != http.StatusNoContent && (resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "Ok.")) {
 		return fmt.Errorf("qBittorrent 认证失败 (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	d.qbAuthed = true
+	d.qbAuthed.Store(true)
 	return nil
 }
 
 func (d *DownloadsCollector) doQB(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, float64, error) {
-	if !d.qbAuthed && d.cfg.QBUser != "" && d.cfg.QBPass != "" {
+	if !d.qbAuthed.Load() && d.cfg.QBUser != "" && d.cfg.QBPass != "" {
 		_ = d.loginQB(ctx)
 	}
 
@@ -133,7 +136,7 @@ func (d *DownloadsCollector) doQB(ctx context.Context, method, path string, body
 	if err != nil {
 		return nil, float64(time.Since(start).Microseconds()) / 1000.0, err
 	}
-	if resp.StatusCode == http.StatusForbidden && d.cfg.QBUser != "" && d.cfg.QBPass != "" {
+	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) && d.cfg.QBUser != "" && d.cfg.QBPass != "" {
 		resp.Body.Close()
 		if err := d.loginQB(ctx); err != nil {
 			return nil, float64(time.Since(start).Microseconds()) / 1000.0, err
