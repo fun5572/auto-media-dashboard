@@ -9,9 +9,8 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 
-from local_api import local_client
+from local_api import arr, local_client
 
 MEDIA = Path("drive/media")
 STATE = Path("state/subtitles/retry.json")
@@ -31,14 +30,6 @@ def has_sidecar(video):
             if CHINESE.search(name[len(prefix):]):
                 return True
     return False
-
-
-def arr(service, endpoint):
-    port = 7878 if service == "radarr" else 8989
-    key = ET.parse(f"state/{service}/config.xml").findtext("ApiKey")
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v3/{endpoint}", headers={"X-Api-Key": key})
-    with client.open(req, timeout=20) as response:
-        return json.load(response)
 
 
 def identify(video, series):

@@ -160,7 +160,7 @@ func (a *ArrCollector) CollectAll(ctx context.Context) ArrBundle {
 		ArrQueue: queue,
 		Calendar: cal,
 		Wanted:   wanted,
-		Library:  lib,
+		Library:  mergeManualLibrary(lib, "/logs/manual-library.json"),
 	}
 }
 

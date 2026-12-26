@@ -287,7 +287,7 @@ export function App() {
           >
             <Film size={15} />
             <span>{data?.services.jellyfin.configured ? '媒体库 & Jellyfin' : '入库记录'}</span>
-            <span className="tab-badge">{data.library.length}</span>
+            <span className="tab-badge">{data.library.filter((it) => it.hasFile || it.sizeOnDisk > 0).length}</span>
           </button>
         </div>
       </nav>

@@ -11,6 +11,7 @@ import urllib.request
 
 from drive_upload import CHUNK, resumable, version
 from local_api import local_client
+from manual_library import record_verified
 
 os.umask(0o077)
 os.environ["RCLONE_CONFIG"] = str(Path("secrets/rclone.conf").absolute())
@@ -97,6 +98,7 @@ def upload(source, job, dest, paths):
             if checkpoint:
                 checkpoint.unlink(missing_ok=True)
             verified[path] = before
+        record_verified(dest, [(name, verified[root / local][1]) for local, name in paths])
         if source == "qb":
             qbt("torrents/delete", hashes=job, deleteFiles="false")
         else:

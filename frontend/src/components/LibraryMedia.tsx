@@ -29,8 +29,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
         if (filter === 'radarr') return it.service === 'radarr';
         if (filter === 'sonarr') return it.service === 'sonarr';
         return true;
-      })
-      .slice(0, 60);
+      });
   }, [downloadedLibrary, filter, q]);
 
   return (
@@ -79,7 +78,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
         </div>
       </div>}
 
-      {/* Radarr + Sonarr Local Library Browser */}
+      {/* Managed titles and verified manual uploads */}
       <div className="panel">
         <div className="panel-header">
           <div className="filter-bar" style={{ width: '100%' }}>
@@ -141,7 +140,7 @@ export function LibraryMedia({ data, hostIp }: Props) {
                       <Tv size={28} />
                     )}
                     <span className={`badge media-poster-tag ${it.service === 'radarr' ? 'amber' : 'blue'}`}>
-                      {it.service === 'radarr' ? '电影' : '剧集'}
+                      {it.status === 'manual' ? '手动入库 · ' : ''}{it.service === 'radarr' ? '电影' : '剧集'}
                     </span>
                     {it.rating ? (
                       <span className="media-poster-rating">★ {it.rating.toFixed(1)}</span>

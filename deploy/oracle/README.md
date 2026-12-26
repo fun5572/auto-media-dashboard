@@ -8,6 +8,12 @@
 - Radarr 和 Sonarr 自己管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
 - 面板由 `DASHBOARD_PASSWORD_FILE` 启用表单登录，账号为 `media`，初始随机密码保存在 `secrets/media.password`。所有发布端口仅绑定回环。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
 
+## 入库记录
+
+控制台合并 Radarr、Sonarr 中已有视频的作品和手动上传的普通影片。手动任务在文件大小与 MD5 全部核验通过后才登记到 `logs/manual-library.json`。该文件是持久化记录，备份和清理日志时请保留。私密目录、封面和字幕不计入普通片库。
+
+上传服务通过本机 Radarr 或 Sonarr 识别片名、年份和海报，未识别时保留原文件名。登记不会开启自动追踪或重新下载。手动记录按 TMDB 或 TVDB 编号与现有片库去重，缺少编号时尝试匹配同名同年作品。直接通过 Google Drive 网页增删文件不会自动更新这份上传历史。
+
 ## 自动补中文字幕
 
 `auto-media-subtitles.timer` 每 15 分钟检查 `Movies` 和 `TV`，不扫描私密目录。已标注中文的外挂字幕或非强制内嵌中文字幕会跳过。用本机 Radarr、Sonarr 识别影片或单集。手动下载若缺少编号，仅在片名和年份能唯一匹配时使用查询结果。字幕查询通过 [Stremio 字幕接口](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/requests/defineSubtitlesHandler.md) 向 OpenSubtitles 插件发送 IMDb 编号及剧集的季、集号。不会发送视频、文件路径或服务密钥。
