@@ -9,6 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
+from drive_upload import CHUNK, resumable, version
 from local_api import local_client
 
 os.umask(0o077)
@@ -67,11 +68,6 @@ def pending_aria():
         yield item["gid"], dest, [(p.relative_to(root), p.relative_to(item["dir"])) for p in paths]
 
 
-def version(path):
-    st = path.stat()
-    return st.st_ino, st.st_size, st.st_mtime_ns
-
-
 def upload(source, job, dest, paths):
     if not paths:
         return
@@ -86,14 +82,20 @@ def upload(source, job, dest, paths):
                 raise ValueError("invalid download path")
             remote = f"gdrive:AutoMedia/{dest}/{name}"
             before = version(path)
-            subprocess.run(["bin/rclone", "copyto", str(path), remote, "--checksum", "--immutable",
-                            "--stats=5s", "--log-level=INFO"], check=True, stdout=out, stderr=out)
+            checkpoint = None
+            if before[1] >= CHUNK:
+                checkpoint = resumable(path, remote, before, out)
+            else:
+                subprocess.run(["bin/rclone", "copyto", str(path), remote, "--checksum", "--immutable",
+                                "--stats=5s", "--log-level=INFO"], check=True, stdout=out, stderr=out)
             meta = json.loads(subprocess.check_output(["bin/rclone", "lsjson", "--stat", "--hash",
                                                        "--log-level=ERROR", remote]))
             with path.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "md5").hexdigest()
             if meta["Size"] != before[1] or meta["Hashes"]["md5"] != digest or version(path) != before:
                 raise ValueError("remote verification failed")
+            if checkpoint:
+                checkpoint.unlink(missing_ok=True)
             verified[path] = before
         if source == "qb":
             qbt("torrents/delete", hashes=job, deleteFiles="false")

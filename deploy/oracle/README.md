@@ -47,7 +47,15 @@ bin/rclone config
 
 在 `secrets/rclone.conf` 的 `[gdrive]` 段设置 `chunk_size = 32M`。挂载服务每次写回一个文件，上传限速 20 MiB/s，每秒最多发起一个 HTTP 请求。已有待上传文件时保持远端名称和缓存路径不变。在 rclone 1.76.1 中，用命令行或环境变量覆盖 Drive 分块大小会给远端名称追加后缀，使挂载找不到原有写缓存。
 
-遇到 429 时保留 `state/cache`，先用 `bin/rclone lsjson -R --files-only --hash gdrive:AutoMedia/Movies` 核对云端文件及校验值。挂载目录可能显示还未上传的文件。rclone 的分块重试不保证在整次传输失败后保留进度。如需单独恢复，先避免原队列并发写回，再按 [Google Drive 续传协议](https://developers.google.com/workspace/drive/api/guides/manage-uploads#resume-upload)保存会话并查询已接收范围。上传会话地址需要保密。
+### 两条上传路径
+
+手动下载的 qBittorrent 和 Aria2 任务由 `auto-media-upload.service` 处理。小于 64 MiB 的文件通过 rclone 复制。较大的文件复用 rclone 的个人 OAuth 授权，按 [Google Drive 续传协议](https://developers.google.com/workspace/drive/api/guides/manage-uploads#resume-upload) 逐块上传，每块 64 MiB。计入面板进度的是 Google 已确认的字节数。rclone 的限速参数只作用于 rclone 进程。
+
+服务将会话地址保存在 `secrets/drive-uploads/`。保留该目录及原文件，不要公开会话地址。若出现 [429 限流](https://developers.google.com/workspace/drive/api/guides/quotas) 或断线，服务先退避，再查询 Google 确认的偏移量。连续失败六次后交给下一轮调度。进程重启后也会查询原会话，若会话已过期才重新开始。云端已有同名文件时不会覆盖，大小或 MD5 不符则保留本地文件。用 `journalctl -u auto-media-upload.service` 查看退避记录。
+
+Radarr 和 Sonarr 自动导入通过 rclone 挂载写回。遇到 429 时保留 `state/cache`，先用 `bin/rclone lsjson -R --files-only --hash gdrive:AutoMedia/Movies` 核对云端文件。挂载目录可能显示还未上传的文件。此路径的分块重试不保证在整次传输失败后保留进度。单独恢复前先避免原队列并发写回。
+
+### 启动服务
 
 ```sh
 bin/rclone mkdir gdrive:AutoMedia/Movies
@@ -76,7 +84,7 @@ mkdir -p -m 700 state/subtitles
 docker compose exec -T radarr cat /app/radarr/bin/ffprobe > bin/ffprobe
 chmod 755 bin/ffprobe
 bin/ffprobe -version
-python3 -B -m unittest discover -s app/deploy/oracle -p 'test_subtitles.py'
+python3 -B -m unittest discover -s app/deploy/oracle -p 'test_*.py'
 sudo systemctl enable --now auto-media-subtitles.timer
 ```
 
