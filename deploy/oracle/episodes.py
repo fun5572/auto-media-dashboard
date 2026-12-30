@@ -131,7 +131,7 @@ def start(state, torrents, free, now):
     for query in (f"episodeId={episode['id']}", f"seriesId={sid}&seasonNumber={season}"):
         rows = son("release?" + query, timeout=150)
         candidates = [r for r in rows if eligible(r, job, free)]
-        candidates.sort(key=lambda r: (r["fullSeason"], -r["seeders"]))
+        candidates.sort(key=lambda r: (r["fullSeason"], -r["qualityWeight"], -r["seeders"]))
         for row in candidates:
             try:
                 result = magnet(row)

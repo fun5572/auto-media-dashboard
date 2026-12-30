@@ -133,3 +133,18 @@ class EpisodesTest(unittest.TestCase):
                 path.unlink()
                 ep.tick(state, {}, 50*2**30, 4)
                 start.assert_called_once()
+
+    def test_use_sonarr_quality_before_seeder_count(self):
+        state = dict(wait={}, skip={})
+        missing = dict(seriesId=1, id=42, seasonNumber=1, episodeNumber=2, monitored=True, hasFile=False)
+        row = dict(approved=True, downloadAllowed=True, fullSeason=False, mappedSeriesId=1,
+                   mappedSeasonNumber=1, mappedEpisodeNumbers=[2], size=2**30)
+        hd = dict(row, qualityWeight=1101, seeders=27, quality={"quality": {"name": "WEBDL-1080p"}})
+        sd = dict(row, qualityWeight=201, seeders=33, quality={"quality": {"name": "WEBRip-480p"}})
+        with patch.object(ep, 'son') as api, patch.object(ep, 'qb'), patch.object(ep, 'save'), \
+                patch.object(ep, 'magnet', return_value=('a'*40, 'magnet:')) as resolve:
+            api.side_effect = [{"totalRecords": 0}, [dict(id=1, monitored=True, path='/library/media/TV/Example')],
+                               {"records": [missing]}, [sd, dict(hd, seeders=2), hd]]
+            ep.start(state, {}, 50*2**30, 1000)
+            resolve.assert_called_once_with(hd)
+            self.assertEqual(state["active"]["quality"], "WEBDL-1080p")
