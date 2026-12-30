@@ -2,8 +2,10 @@ package collectors
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -71,5 +73,32 @@ func TestProwlarrDoesNotExposeAPIKey(t *testing.T) {
 	rows, err := a.SearchProwlarr(context.Background(), "movie")
 	if err != nil || len(rows) != 1 || rows[0].DownloadURL != "" || rows[0].MagnetURL == "" {
 		t.Fatal("do not return private URLs when displaying search results")
+	}
+}
+
+func TestSeriesSearchOnAdd(t *testing.T) {
+	for _, serial := range []bool{true, false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Monitored  bool
+				AddOptions map[string]bool
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			search, ok := body.AddOptions["searchForMissingEpisodes"]
+			if !ok || !body.Monitored || search == serial {
+				t.Errorf("serial=%v got %+v", serial, body)
+			}
+			w.WriteHeader(http.StatusCreated)
+		}))
+		t.Setenv("SONARR_EPISODE_QUEUE", strconv.FormatBool(serial))
+		cfg := config.Load()
+		cfg.SonarrKey, cfg.SonarrURL = "example", server.URL
+		err := NewArrCollector(cfg).AddSeries(context.Background(), map[string]interface{}{}, 1, "/tv")
+		server.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }

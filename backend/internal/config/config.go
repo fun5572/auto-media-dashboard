@@ -23,8 +23,9 @@ type Config struct {
 	RadarrURL string
 	RadarrKey string
 
-	SonarrURL string
-	SonarrKey string
+	SonarrURL          string
+	SonarrKey          string
+	SonarrEpisodeQueue bool
 
 	QBURL  string
 	QBUser string
@@ -73,8 +74,9 @@ func Load() Config {
 		RadarrURL: strings.TrimRight(envOr("RADARR_INTERNAL_URL", envOr("RADARR_URL", "http://radarr:7878")), "/"),
 		RadarrKey: cleanSecret(envOr("HOMEPAGE_VAR_RADARR_KEY", os.Getenv("RADARR_API_KEY"))),
 
-		SonarrURL: strings.TrimRight(envOr("SONARR_INTERNAL_URL", envOr("SONARR_URL", "http://sonarr:8989")), "/"),
-		SonarrKey: cleanSecret(envOr("HOMEPAGE_VAR_SONARR_KEY", os.Getenv("SONARR_API_KEY"))),
+		SonarrURL:          strings.TrimRight(envOr("SONARR_INTERNAL_URL", envOr("SONARR_URL", "http://sonarr:8989")), "/"),
+		SonarrKey:          cleanSecret(envOr("HOMEPAGE_VAR_SONARR_KEY", os.Getenv("SONARR_API_KEY"))),
+		SonarrEpisodeQueue: strings.EqualFold(os.Getenv("SONARR_EPISODE_QUEUE"), "true"),
 
 		QBURL:  strings.TrimRight(envOr("QB_INTERNAL_URL", "http://host.docker.internal:8090"), "/"),
 		QBUser: envOr("HOMEPAGE_VAR_QB_USER", ""),

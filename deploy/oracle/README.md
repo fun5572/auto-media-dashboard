@@ -5,7 +5,7 @@
 ## 数据和权限
 
 - 面板手动下载的电影、剧集分别进入 `AutoMedia/Movies` 和 `AutoMedia/TV`。上传服务每分钟检查一次下载器，校验远端文件大小和 MD5 后才删除对应本地文件。qBittorrent 未分类的任务默认按电影处理。Aria2 已完成记录在重启后可能消失，异常重启后需检查本地下载目录。
-- Radarr 和 Sonarr 自己管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
+- 逐集补剧使用独立的 `tv-serial` 分类。Radarr 和 Sonarr 原生任务仍各自管理 `radarr` 和 `tv-sonarr` 分类，使用挂载目录导入。rclone 异步写回云端，排查失败时保留 `state/cache`，查看挂载服务日志。大文件可能同时占用下载目录和写缓存。下载器限速不能限制云账户的每月总出站流量。
 - 面板由 `DASHBOARD_PASSWORD_FILE` 启用表单登录，账号为 `media`，初始随机密码保存在 `secrets/media.password`。所有发布端口仅绑定回环。仅宿主机读取 Google OAuth 配置。面板只读挂载媒体目录，不接入 Docker 套接字。搜索和翻译功能会向相应第三方发送查询或片名。
 
 ## 入库记录
@@ -13,6 +13,17 @@
 控制台合并 Radarr、Sonarr 中已有视频的作品和手动上传的普通影片。手动任务在文件大小与 MD5 全部核验通过后才登记到 `logs/manual-library.json`。该文件是持久化记录，备份和清理日志时请保留。私密目录、封面和字幕不计入普通片库。
 
 上传服务通过本机 Radarr 或 Sonarr 识别片名、年份和海报，未识别时保留原文件名。登记不会开启自动追踪或重新下载。手动记录按 TMDB 或 TVDB 编号与现有片库去重，缺少编号时尝试匹配同名同年作品。直接通过 Google Drive 网页增删文件不会自动更新这份上传历史。
+
+## 逐集补剧
+
+Oracle 模板启用 `SONARR_EPISODE_QUEUE=true`，从控制台追剧时只登记监控，避免添加时一次搜索全剧。宿主机的 `auto-media-episodes.timer` 每轮结束 30 秒后检查队列。它按播出时间处理 Sonarr 已播、受监控的缺集，跳过特别篇。手动下载、直接在 Sonarr 抓取、原有索引器的 RSS 和电影任务独立运行。
+
+- 本机使用 Prowlarr 的 Knaben 和 LimeTorrents。选择只启用交互搜索、至少 1 个做种的同步配置。Radarr 的同步分类另包含 LimeTorrents 的 Other 子分类 127246，用于无关键词的连接测试。qBittorrent 建立分类 `tv-serial`，保存路径设为 `/downloads/tv-serial`，仅供此队列使用。
+- 队列先搜索单集，再按季搜索。只接受 Sonarr 匹配通过的磁力结果。收到元数据后先暂停，整季包只勾选能唯一识别集号的视频。下一集可重新加入同一整季包，重新选择文件。无法判断集号或存在歧义时跳过。
+- 预留 15 GiB。空间不足时不新增任务，运行中的队列任务在检查时暂停，空间足够后继续。手动暂停的任务保持暂停。30 分钟无进展时暂存未完成文件并尝试其他来源，缺少音轨或视频轨也会换源。无合适结果时跳过该集，6 小时后再试。
+- 上传复用 64 MiB 断点续传。先从 Google Drive 核验大小和 MD5，再要求 Sonarr 扫描对应剧集。确认入库路径、远端文件和本地版本后，只清理该集专用的下载任务与文件。上传失败或入库未确认时保留本地文件。字幕继续由字幕服务处理。
+
+用 `journalctl -u auto-media-episodes.service` 查看队列，用 `tail logs/episodes.log` 查看上传进度。保留 `state/episodes/queue.json` 和 `secrets/drive-uploads/`。暂停调度可用 `sudo systemctl stop auto-media-episodes.timer`，已经开始的下载需要在 qBittorrent 中单独暂停。
 
 ## 自动补中文字幕
 
@@ -82,16 +93,16 @@ docker compose ps
 docker compose exec -T dashboard wget -qO- http://127.0.0.1:9999/healthz
 ```
 
-如需自动补字幕，运行以下命令。当前固定版本的 Radarr 镜像包含可在宿主机运行的 ffprobe。更换镜像后请重新确认兼容性。
+逐集补剧和自动补字幕都使用 ffprobe。设置好上述两个索引器和下载分类后运行以下命令。当前固定版本的 Radarr 镜像包含可在宿主机运行的 ffprobe。更换镜像后请重新确认兼容性。
 
 ```sh
 sudo apt-get install --no-install-recommends opencc
-mkdir -p -m 700 state/subtitles
+mkdir -p -m 700 state/subtitles state/episodes
 docker compose exec -T radarr cat /app/radarr/bin/ffprobe > bin/ffprobe
 chmod 755 bin/ffprobe
 bin/ffprobe -version
 python3 -B -m unittest discover -s app/deploy/oracle -p 'test_*.py'
-sudo systemctl enable --now auto-media-subtitles.timer
+sudo systemctl enable --now auto-media-subtitles.timer auto-media-episodes.timer
 ```
 
 ## 通过控制台打开管理页

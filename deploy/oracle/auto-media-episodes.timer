@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the Sonarr episode queue
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=30s
+AccuracySec=3s
+
+[Install]
+WantedBy=timers.target

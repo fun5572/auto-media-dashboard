@@ -100,6 +100,7 @@ services:
       DASHBOARD_SERVICE_PATHS: "true"
       PROWLARR_INTERNAL_URL: http://prowlarr:9696/prowlarr
       RADARR_INTERNAL_URL: http://radarr:7878/radarr
+      SONARR_EPISODE_QUEUE: "true"
       SONARR_INTERNAL_URL: http://sonarr:8989/sonarr
       JELLYFIN_ENABLED: "false"
       QB_INTERNAL_URL: http://qbittorrent:8090

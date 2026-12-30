@@ -932,7 +932,7 @@ func (a *ArrCollector) AddSeries(ctx context.Context, raw map[string]interface{}
 	raw["rootFolderPath"] = rootFolderPath
 	raw["monitored"] = true
 	raw["seasonFolder"] = true
-	raw["addOptions"] = map[string]interface{}{"searchForMissingEpisodes": true}
+	raw["addOptions"] = map[string]interface{}{"searchForMissingEpisodes": !a.cfg.SonarrEpisodeQueue}
 	_, err := a.doJSON(ctx, http.MethodPost, a.cfg.SonarrURL+"/api/v3/series", a.cfg.SonarrKey, raw, nil)
 	return err
 }

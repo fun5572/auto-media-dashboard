@@ -88,7 +88,7 @@ export function CommandSearch({ open, data, adultUnlocked = false, onClose, onTo
         const prof = data.services.sonarr.qualityProfiles[0]?.id || 1;
         const root = data.services.sonarr.rootFolders[0]?.path || '/tv';
         await api.addSeries(item.raw, prof, root);
-        onToast(`已将剧集《${item.title}》添加到 Sonarr 并开始搜种`);
+        onToast(`已将剧集《${item.title}》加入 Sonarr 追踪`);
       }
     } catch (err) {
       onToast((err as Error).message, false);
