@@ -365,7 +365,7 @@ export interface ProwlarrSearchResult {
   indexerId: number;
   indexer: string;
   size: number;
-  seeders: number;
+  seeders: number | null;
   leechers: number;
   protocol: string;
   downloadUrl: string;
@@ -413,6 +413,7 @@ export interface MagnetResult {
   infoHash: string;
   sizeBytes: number;
   seeders: number;
+  seedsKnown: boolean;
   leechers: number;
   source: string;
   sourceLabel: string;

@@ -962,13 +962,51 @@ func (a *ArrCollector) TriggerSearch(ctx context.Context, service string, itemID
 	}
 }
 
+// SearchTitle resolves a localized title using the existing movie and series catalogs.
+func (a *ArrCollector) SearchTitle(ctx context.Context, query string) string {
+	rows, _ := a.Lookup(ctx, "all", query)
+	var series, movies []string
+	for _, row := range rows {
+		if row.Service == "sonarr" {
+			series = append(series, row.Title)
+			continue
+		}
+		var details struct {
+			OriginalTitle   string
+			AlternateTitles []struct{ Title string }
+		}
+		if json.Unmarshal(row.Raw, &details) != nil {
+			continue
+		}
+		match := strings.EqualFold(details.OriginalTitle, query)
+		for _, alt := range details.AlternateTitles {
+			match = match || strings.EqualFold(alt.Title, query)
+		}
+		if match {
+			movies = append(movies, row.Title)
+		}
+	}
+	if len(movies) == 1 {
+		// A spin-off can list the parent show's exact localized title as an alias.
+		if len(series) == 1 && strings.Contains(strings.ToLower(movies[0]), strings.ToLower(series[0])) {
+			return series[0]
+		}
+		return movies[0]
+	}
+	if len(movies) == 0 && len(series) == 1 &&
+		(len(rows) == 1 || strings.Contains(strings.ToLower(rows[0].Title), strings.ToLower(series[0]))) {
+		return series[0]
+	}
+	return ""
+}
+
 type ProwlarrSearchResult struct {
 	GUID        string `json:"guid"`
 	Title       string `json:"title"`
 	IndexerID   int    `json:"indexerId"`
 	Indexer     string `json:"indexer"`
 	Size        int64  `json:"size"`
-	Seeders     int    `json:"seeders"`
+	Seeders     *int   `json:"seeders"`
 	Leechers    int    `json:"leechers"`
 	Protocol    string `json:"protocol"`
 	DownloadURL string `json:"downloadUrl"`
@@ -980,10 +1018,22 @@ type ProwlarrSearchResult struct {
 }
 
 func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]ProwlarrSearchResult, error) {
+	rows, err := a.SearchIndexers(ctx, query)
+	if len(rows) > 60 {
+		rows = rows[:60]
+	}
+	return rows, err
+}
+
+// The magnet hub filters titles and duplicates before applying its own limit.
+func (a *ArrCollector) SearchIndexers(ctx context.Context, query string, indexerIDs ...int) ([]ProwlarrSearchResult, error) {
 	if a.cfg.ProwlarrKey == "" {
 		return nil, fmt.Errorf("Prowlarr 未配置")
 	}
 	u := fmt.Sprintf("%s/api/v1/search?query=%s&type=search", a.cfg.ProwlarrURL, url.QueryEscape(query))
+	for _, indexerID := range indexerIDs {
+		u += fmt.Sprintf("&indexerIds=%d", indexerID)
+	}
 	var results []ProwlarrSearchResult
 	// Prowlarr search across all indexers can take up to ~12s
 	sCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -1001,8 +1051,7 @@ func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]Prow
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("Prowlarr %d: %s", resp.StatusCode, string(msg))
+		return nil, fmt.Errorf("Prowlarr HTTP %d", resp.StatusCode)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&results); err != nil {
 		return nil, err
@@ -1015,16 +1064,17 @@ func (a *ArrCollector) SearchProwlarr(ctx context.Context, query string) ([]Prow
 				*link = ""
 			}
 		}
+		if r.MagnetURL == "" && strings.HasPrefix(r.GUID, "magnet:?") {
+			r.MagnetURL = r.GUID
+		}
 		if results[i].MagnetURL == "" && results[i].InfoHash != "" {
 			results[i].MagnetURL = fmt.Sprintf("magnet:?xt=urn:btih:%s&dn=%s", results[i].InfoHash, url.QueryEscape(results[i].Title))
 		}
 	}
-	sort.Slice(results, func(i, j int) bool {
-		return results[i].Seeders > results[j].Seeders
+	sort.SliceStable(results, func(i, j int) bool {
+		left, right := results[i].Seeders, results[j].Seeders
+		return left != nil && (right == nil || *left > *right)
 	})
-	if len(results) > 60 {
-		results = results[:60]
-	}
 	return results, nil
 }
 

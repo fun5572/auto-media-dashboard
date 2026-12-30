@@ -56,8 +56,23 @@ func main() {
 
 	arrCol := collectors.NewArrCollector(cfg)
 	dlCol := collectors.NewDownloadsCollector(cfg)
-	prowlarrAdapter := func(ctx context.Context, q string) ([]magnet.ProwlarrItem, error) {
-		res, err := arrCol.SearchProwlarr(ctx, q)
+	store := state.NewStore(cfg.HostIP, cfg.ReadOnlyMode, passwordFile != "")
+	prowlarrAdapter := func(ctx context.Context, q string, indexerID int, alias bool) ([]magnet.ProwlarrItem, error) {
+		var ids []int
+		if alias {
+			// dmhy rate limits repeated searches. Only send it the original title.
+			for _, idx := range store.Get().Snapshot.Services.Prowlarr.Indexers {
+				if idx.Healthy && !strings.EqualFold(idx.Name, "dmhy") && (indexerID == 0 || idx.ID == indexerID) {
+					ids = append(ids, idx.ID)
+				}
+			}
+			if len(ids) == 0 {
+				return nil, nil
+			}
+		} else if indexerID > 0 {
+			ids = []int{indexerID}
+		}
+		res, err := arrCol.SearchIndexers(ctx, q, ids...)
 		if err != nil {
 			return nil, err
 		}
@@ -80,14 +95,14 @@ func main() {
 
 	srv := &Server{
 		cfg:       cfg,
-		store:     state.NewStore(cfg.HostIP, cfg.ReadOnlyMode, passwordFile != ""),
+		store:     store,
 		hostCol:   collectors.NewHostCollector(cfg.GDriveMountPath),
 		dockCol:   collectors.NewDockerCollector(cfg.DockerSockPath, cfg.MonitorContainers),
 		arrCol:    arrCol,
 		dlCol:     dlCol,
 		jfCol:     collectors.NewJellyfinCollector(cfg),
 		rcloneCol: collectors.NewRcloneCollector(),
-		magEng:    magnet.NewEngine(cfg.DataDir, prowlarrAdapter, dlCol.AddDownload),
+		magEng:    magnet.NewEngine(cfg.DataDir, prowlarrAdapter, dlCol.AddDownload, arrCol.SearchTitle),
 		webHand:   web.NewHandler(),
 		demoMode:  demoMode,
 		imgClient: &http.Client{Timeout: 12 * time.Second},

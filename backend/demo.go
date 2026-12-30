@@ -344,6 +344,7 @@ func demoLookup(q string) []collectors.LookupResult {
 }
 
 func demoProwlarrSearch(q string) []collectors.ProwlarrSearchResult {
+	first, second := 142, 88
 	return []collectors.ProwlarrSearchResult{
 		{
 			GUID:      "demo-1",
@@ -351,7 +352,7 @@ func demoProwlarrSearch(q string) []collectors.ProwlarrSearchResult {
 			Indexer:   "1337x",
 			IndexerID: 2,
 			Size:      14_800_000_000,
-			Seeders:   142,
+			Seeders:   &first,
 			Leechers:  19,
 			Protocol:  "torrent",
 			MagnetURL: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
@@ -362,7 +363,7 @@ func demoProwlarrSearch(q string) []collectors.ProwlarrSearchResult {
 			Indexer:   "Nyaa.si",
 			IndexerID: 1,
 			Size:      6_200_000_000,
-			Seeders:   88,
+			Seeders:   &second,
 			Leechers:  7,
 			Protocol:  "torrent",
 			MagnetURL: "magnet:?xt=urn:btih:abcdef0123456789abcdef0123456789abcdef01",

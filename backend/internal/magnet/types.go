@@ -21,6 +21,7 @@ type MagnetResult struct {
 	InfoHash    string `json:"infoHash"`
 	SizeBytes   int64  `json:"sizeBytes"`
 	Seeders     int    `json:"seeders"`
+	SeedsKnown  bool   `json:"seedsKnown"`
 	Leechers    int    `json:"leechers"`
 	Source      string `json:"source"`
 	SourceLabel string `json:"sourceLabel"`

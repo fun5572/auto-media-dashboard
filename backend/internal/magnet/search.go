@@ -2,6 +2,8 @@ package magnet
 
 import (
 	"context"
+	"encoding/base32"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -10,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,7 +58,7 @@ type ProwlarrItem struct {
 	Title       string
 	Indexer     string
 	Size        int64
-	Seeders     int
+	Seeders     *int
 	Leechers    int
 	MagnetURL   string
 	DownloadURL string
@@ -63,13 +66,14 @@ type ProwlarrItem struct {
 	PublishDate string
 }
 
-type ProwlarrFunc func(ctx context.Context, query string) ([]ProwlarrItem, error)
+type ProwlarrFunc func(ctx context.Context, query string, indexerID int, alias bool) ([]ProwlarrItem, error)
 
 var (
 	reTags        = regexp.MustCompile(`<[^>]+>`)
 	reBtih        = regexp.MustCompile(`(?i)btih:([a-f0-9]{40}|[a-z2-7]{32})`)
 	reMagnetHref  = regexp.MustCompile(`(?i)(?:href|value|data-clipboard-text)=["'](magnet:\?xt=urn:btih:[^"']+)["']`)
 	reSizeGeneral = regexp.MustCompile(`(?i)([\d.]+)\s*([KMGT]i?B|B)\b`)
+	reTitleSuffix = regexp.MustCompile(`(?i)^(.+?)\s*[(（]?((?:19|20)\d{2}|S\d{1,2}(?:E\d{1,3})?)[)）]?$`)
 	reYear        = regexp.MustCompile(`\b(19\d{2}|20\d{2})\b`)
 	reJavCode     = regexp.MustCompile(`(?i)\b([a-z]{2,6})[-_]?0*(\d{2,5})\b`)
 
@@ -119,13 +123,23 @@ func stripHTML(s string) string {
 func extractInfoHash(magnetURI string) string {
 	m := reBtih.FindStringSubmatch(magnetURI)
 	if len(m) >= 2 {
-		return strings.ToLower(m[1])
+		return canonicalHash(m[1])
 	}
 	return ""
 }
 
+func canonicalHash(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) == 32 {
+		if raw, err := base32.StdEncoding.DecodeString(strings.ToUpper(s)); err == nil {
+			return hex.EncodeToString(raw)
+		}
+	}
+	return strings.ToLower(s)
+}
+
 func buildMagnetURI(hash, name string) string {
-	h := strings.ToLower(strings.TrimSpace(hash))
+	h := canonicalHash(hash)
 	if h == "" {
 		return ""
 	}
@@ -240,10 +254,23 @@ func (e *Engine) Search(ctx context.Context, query, source, mode string, fresh b
 		targets = []string{source}
 	}
 
+	// A localized query and its catalog title are matched independently.
+	pool := "prowlarr"
+	if strings.HasPrefix(source, "prowlarr:") {
+		pool = source
+	}
+	const alternate = "catalog-alias"
+	if source == alternate {
+		return resp, fmt.Errorf("未知搜索源")
+	}
+	if mode == "normal" && containsCJK(q) && e.searchTitle != nil && (source == "all" || source == pool) {
+		targets = append(targets, alternate)
+	}
 	type srcOut struct {
-		id   string
-		rows []MagnetResult
-		err  error
+		query string
+		id    string
+		rows  []MagnetResult
+		err   error
 	}
 
 	outCh := make(chan srcOut, len(targets))
@@ -252,10 +279,29 @@ func (e *Engine) Search(ctx context.Context, query, source, mode string, fresh b
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
-			sCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
+			timeout := 14 * time.Second
+			if source == "all" && mode == "normal" && id != pool && id != alternate {
+				timeout = 5 * time.Second
+			}
+			sCtx, cancel := context.WithTimeout(ctx, timeout)
 			defer cancel()
-			rows, err := e.searchSingleSource(sCtx, id, q)
-			outCh <- srcOut{id: id, rows: rows, err: err}
+			query, target := q, id
+			if id == alternate {
+				lookup, done := context.WithTimeout(sCtx, 3*time.Second)
+				title, suffix := q, ""
+				if parts := reTitleSuffix.FindStringSubmatch(q); parts != nil {
+					title, suffix = parts[1], " "+parts[2]
+				}
+				query = strings.TrimSpace(e.searchTitle(lookup, title))
+				done()
+				if query == "" || strings.EqualFold(query, title) {
+					return
+				}
+				query += suffix
+				id, target = "Prowlarr · "+query, pool
+			}
+			rows, err := e.searchSingleSource(sCtx, target, query, query != q)
+			outCh <- srcOut{id: id, query: query, rows: rows, err: err}
 		}(srcID)
 	}
 	wg.Wait()
@@ -270,7 +316,7 @@ func (e *Engine) Search(ctx context.Context, query, source, mode string, fresh b
 			}
 			continue
 		}
-		filtered := filterAndScoreResults(o.rows, q, mode == "adult")
+		filtered := filterAndScoreResults(o.rows, o.query, mode == "adult")
 		resp.Sources[o.id] = SourceMeta{
 			OK:       true,
 			RawCount: len(o.rows),
@@ -300,13 +346,21 @@ func (e *Engine) Search(ctx context.Context, query, source, mode string, fresh b
 	return resp, nil
 }
 
-func (e *Engine) searchSingleSource(ctx context.Context, srcID, q string) ([]MagnetResult, error) {
+func (e *Engine) searchSingleSource(ctx context.Context, srcID, q string, alias bool) ([]MagnetResult, error) {
+	indexerID := 0
+	if id, ok := strings.CutPrefix(srcID, "prowlarr:"); ok {
+		parsed, err := strconv.Atoi(id)
+		if err != nil || parsed <= 0 {
+			return nil, fmt.Errorf("无效的索引器")
+		}
+		indexerID, srcID = parsed, "prowlarr"
+	}
 	switch srcID {
 	case "prowlarr":
 		if e.prowlarrFn == nil {
 			return nil, fmt.Errorf("Prowlarr 未启用")
 		}
-		items, err := e.prowlarrFn(ctx, q)
+		items, err := e.prowlarrFn(ctx, q, indexerID, alias)
 		if err != nil {
 			return nil, err
 		}
@@ -331,13 +385,18 @@ func (e *Engine) searchSingleSource(ctx context.Context, srcID, q string) ([]Mag
 			if len(it.PublishDate) >= 10 {
 				added = it.PublishDate[:10]
 			}
+			count := 0
+			if it.Seeders != nil {
+				count = *it.Seeders
+			}
 			out = append(out, MagnetResult{
 				Name:        it.Title,
 				Magnet:      mag,
 				DownloadURL: dl,
 				InfoHash:    hash,
 				SizeBytes:   it.Size,
-				Seeders:     it.Seeders,
+				Seeders:     count,
+				SeedsKnown:  it.Seeders != nil && count >= 0,
 				Leechers:    it.Leechers,
 				Source:      "prowlarr",
 				SourceLabel: "Prowlarr · " + it.Indexer,
@@ -531,6 +590,7 @@ func (e *Engine) searchApibay(ctx context.Context, q string) ([]MagnetResult, er
 			InfoHash:    hash,
 			SizeBytes:   sz,
 			Seeders:     int(seeds),
+			SeedsKnown:  it.Seeders != "",
 			Leechers:    int(leech),
 			Source:      "apibay",
 			SourceLabel: "PirateBay",
@@ -586,6 +646,7 @@ func (e *Engine) searchSolid(ctx context.Context, q string) ([]MagnetResult, err
 			InfoHash:    hash,
 			SizeBytes:   r.Size,
 			Seeders:     r.Swarm.Seeders,
+			SeedsKnown:  true,
 			Leechers:    r.Swarm.Leechers,
 			Source:      "solid",
 			SourceLabel: "SolidTorrents",
@@ -624,6 +685,7 @@ func (e *Engine) searchNyaaFamily(ctx context.Context, q, base, srcID, label str
 			InfoHash:    extractInfoHash(mag),
 			SizeBytes:   sz,
 			Seeders:     seeds,
+			SeedsKnown:  true,
 			Leechers:    leech,
 			Source:      srcID,
 			SourceLabel: label,
@@ -836,7 +898,6 @@ func (e *Engine) searchJavDB(ctx context.Context, q string) ([]MagnetResult, err
 					Magnet:      mag,
 					InfoHash:    extractInfoHash(mag),
 					SizeBytes:   sz,
-					Seeders:     25, // JavDB verified active magnet
 					Source:      "javdb",
 					SourceLabel: "JavDB",
 					Added:       added,
@@ -888,7 +949,7 @@ func isRelevant(name, query string, isAdult bool) (bool, int) {
 
 	// 1. Check JAV code exact match (e.g. SNOS-525 == snos00525 / SNOS525)
 	qCode := normalizeJavCode(q)
-	if qCode != "" {
+	if isAdult && qCode != "" {
 		for _, m := range reJavCode.FindAllStringSubmatch(n, 5) {
 			nCode := strings.ToUpper(m[1]) + "-" + m[2]
 			if nCode == qCode {
@@ -896,7 +957,7 @@ func isRelevant(name, query string, isAdult bool) (bool, int) {
 			}
 		}
 		// If user explicitly queried a JAV code in adult mode, reject non-matching codes
-		if isAdult && len(strings.Fields(q)) == 1 {
+		if len(strings.Fields(q)) == 1 {
 			return false, 0
 		}
 	}
@@ -928,6 +989,17 @@ func isRelevant(name, query string, isAdult bool) (bool, int) {
 		}
 	}
 
+	if !isAdult {
+		// A sequel number must be a separate number, not the start of a year or resolution.
+		for _, word := range strings.Fields(q) {
+			if len(word) == 1 && word[0] >= '0' && word[0] <= '9' {
+				numbers := strings.FieldsFunc(n, func(r rune) bool { return !unicode.IsDigit(r) })
+				if !slices.Contains(numbers, word) {
+					return false, 0
+				}
+			}
+		}
+	}
 	if strings.Contains(nComp, qComp) {
 		return true, 100 + yearBonus
 	}
@@ -1036,7 +1108,7 @@ func annotateAndScore(r MagnetResult, relScore int, isAdult bool) MagnetResult {
 	if r.Seeders > 0 {
 		avail = int(math.Min(120, math.Round(math.Log10(float64(r.Seeders)+1)*45)))
 	} else {
-		// Weak proxy when source has no seeder count
+		// These are only quality hints within the same availability group.
 		switch {
 		case r.SizeBytes >= 6*1024*1024*1024 && r.SizeBytes <= 35*1024*1024*1024:
 			avail += 24
@@ -1051,6 +1123,9 @@ func annotateAndScore(r MagnetResult, relScore int, isAdult bool) MagnetResult {
 	}
 
 	r.Score = relScore*1000 + (resScore+tagScore+subBonus)*10 + avail
+	if !isAdult && r.Seeders > 0 {
+		r.Score += avail * 20
+	}
 	return r
 }
 
@@ -1069,25 +1144,37 @@ func filterAndScoreResults(rows []MagnetResult, query string, isAdult bool) []Ma
 	return out
 }
 
+func availability(r MagnetResult) int {
+	if r.Seeders > 0 {
+		return 2
+	}
+	if !r.SeedsKnown {
+		return 1
+	}
+	return 0
+}
+
 func dedupeAndSortMagnets(rows []MagnetResult) []MagnetResult {
 	byKey := make(map[string]MagnetResult, len(rows))
 	for _, r := range rows {
-		key := strings.ToLower(strings.TrimSpace(r.InfoHash))
+		key := canonicalHash(r.InfoHash)
 		if key == "" && r.Magnet != "" {
 			key = extractInfoHash(r.Magnet)
 		}
+		r.InfoHash = key
 		if key == "" {
 			key = strings.ToLower(r.Name) + ":" + strconv.FormatInt(r.SizeBytes, 10)
 		}
 		if prev, exists := byKey[key]; exists {
-			// Keep higher score or richer seeder info
-			if r.Score > prev.Score || (r.Score == prev.Score && r.Seeders > prev.Seeders) {
-				if !r.HasSub && prev.HasSub {
-					r.HasSub = true
-				}
-				byKey[key] = r
+			// The same swarm may appear on several sites. Never add their counts.
+			if prev.Seeders > r.Seeders || (prev.Seeders == r.Seeders && prev.Score > r.Score) {
+				prev, r = r, prev
 			}
-			continue
+			r.SeedsKnown = r.SeedsKnown || prev.SeedsKnown
+			r.HasSub = r.HasSub || prev.HasSub
+			if r.Magnet == "" || strings.Count(prev.Magnet, "&tr=") > strings.Count(r.Magnet, "&tr=") {
+				r.Magnet = prev.Magnet
+			}
 		}
 		byKey[key] = r
 	}
@@ -1097,13 +1184,19 @@ func dedupeAndSortMagnets(rows []MagnetResult) []MagnetResult {
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
+		if a, b := availability(out[i]), availability(out[j]); a != b {
+			return a > b
+		}
 		if out[i].Score != out[j].Score {
 			return out[i].Score > out[j].Score
 		}
 		if out[i].Seeders != out[j].Seeders {
 			return out[i].Seeders > out[j].Seeders
 		}
-		return out[i].SizeBytes > out[j].SizeBytes
+		if out[i].SizeBytes != out[j].SizeBytes {
+			return out[i].SizeBytes > out[j].SizeBytes
+		}
+		return out[i].Name < out[j].Name
 	})
 	if len(out) > 60 {
 		out = out[:60]

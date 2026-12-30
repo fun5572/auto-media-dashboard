@@ -48,11 +48,12 @@ type persistedState struct {
 }
 
 type Engine struct {
-	dataDir    string
-	stateFile  string
-	httpClient *http.Client
-	prowlarrFn ProwlarrFunc
-	dlAdder    DownloadAdder
+	dataDir     string
+	stateFile   string
+	httpClient  *http.Client
+	prowlarrFn  ProwlarrFunc
+	searchTitle func(context.Context, string) string
+	dlAdder     DownloadAdder
 
 	mu            sync.RWMutex
 	st            persistedState
@@ -68,7 +69,7 @@ type Engine struct {
 	searchCache map[string]cachedSearch
 }
 
-func NewEngine(dataDir string, prowlarrFn ProwlarrFunc, dlAdder DownloadAdder) *Engine {
+func NewEngine(dataDir string, prowlarrFn ProwlarrFunc, dlAdder DownloadAdder, searchTitle func(context.Context, string) string) *Engine {
 	if strings.TrimSpace(dataDir) == "" {
 		dataDir = "./data"
 	}
@@ -86,6 +87,7 @@ func NewEngine(dataDir string, prowlarrFn ProwlarrFunc, dlAdder DownloadAdder) *
 			},
 		},
 		prowlarrFn:  prowlarrFn,
+		searchTitle: searchTitle,
 		dlAdder:     dlAdder,
 		sessions:    make(map[string]time.Time),
 		searchCache: make(map[string]cachedSearch),
@@ -322,6 +324,9 @@ func (e *Engine) QuickDownload(ctx context.Context, req QuickDownloadRequest) (Q
 			return QuickDownloadResponse{}, fmt.Errorf("未搜到与「%s」匹配的可用磁力源", q)
 		}
 		chosen = sr.Results[0]
+		if mode == "normal" && chosen.Seeders <= 0 {
+			return QuickDownloadResponse{}, fmt.Errorf("暂无来源报告有人做种，请在搜索结果中手动选择")
+		}
 	}
 
 	dlURL := chosen.Magnet
@@ -1346,27 +1351,21 @@ func (e *Engine) autoGrabAdultItems(ctx context.Context, rule SubscriptionRule, 
 }
 
 func pickMatchingMagnet(results []MagnetResult, rule SubscriptionRule) *MagnetResult {
+	var fallback *MagnetResult
 	for i := range results {
 		r := &results[i]
-		if rule.MinResolution == "4k" && r.Resolution != "4K" {
+		if (rule.Mode != "adult" && r.Seeders <= 0) || (rule.MinResolution == "4k" && r.Resolution != "4K") ||
+			(rule.Mode != "adult" && rule.MinResolution == "1080p" && r.Resolution != "4K" && r.Resolution != "1080p") {
 			continue
 		}
-		if rule.MinResolution == "1080p" && r.Resolution != "4K" && r.Resolution != "1080p" && r.Resolution != "" {
-			continue
-		}
-		if rule.PreferSub && r.HasSub {
+		if !rule.PreferSub || r.HasSub {
 			return r
 		}
-	}
-	// Fallback to first matching resolution even without sub
-	for i := range results {
-		r := &results[i]
-		if rule.MinResolution == "4k" && r.Resolution != "4K" {
-			continue
+		if fallback == nil {
+			fallback = r
 		}
-		return r
 	}
-	return nil
+	return fallback
 }
 
 func (e *Engine) recordAutoGrab(rule SubscriptionRule, title, code string, chosen MagnetResult, targetDir string) {

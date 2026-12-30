@@ -89,6 +89,7 @@ export function MagnetHub({
   const [selectedSource, setSelectedSource] = useState('all');
   const [targetMediaType, setTargetMediaType] = useState<'movie' | 'tv'>('movie');
   const [searching, setSearching] = useState(false);
+  const [seededOnly, setSeededOnly] = useState(false);
   const [searchResp, setSearchResp] = useState<MagnetSearchResponse | null>(null);
   const [copiedHash, setCopiedHash] = useState<string | null>(null);
   const [pushingKey, setPushingKey] = useState<string | null>(null);
@@ -391,6 +392,9 @@ export function MagnetHub({
     }
   };
 
+  const indexers = data.services.prowlarr.indexers.filter((i) => i.enabled);
+  const seeded = searchResp?.results.filter((r) => r.seeders > 0) ?? [];
+  const visibleResults = mode === 'normal' && seededOnly ? seeded : searchResp?.results ?? [];
   const sourcesList = mode === 'adult' ? ADULT_DEFAULT_SOURCES : NORMAL_DEFAULT_SOURCES;
   const sections = feeds?.sections || {};
   const likedItems = feeds?.likedItems || [];
@@ -877,6 +881,13 @@ export function MagnetHub({
               onChange={(e) => setSelectedSource(e.target.value)}
             >
               <option value="all">全部源并行聚合</option>
+              {mode === 'normal' && indexers.length > 0 && (
+                <optgroup label="Prowlarr 索引器">
+                  {indexers.map((i) => (
+                    <option key={i.id} value={`prowlarr:${i.id}`}>{i.name}</option>
+                  ))}
+                </optgroup>
+              )}
               {sourcesList.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -929,16 +940,22 @@ export function MagnetHub({
             <div className="stack-md">
               <div className="chip-group" style={{ fontSize: 12 }}>
                 <span className="badge blue mono">
-                  共 {searchResp.total} 条有效磁力 · {searchResp.durationMs}ms
+                  {searchResp.total} 条结果 · {searchResp.durationMs}ms
                   {searchResp.cached ? ' (缓存)' : ''}
                 </span>
+                {mode === 'normal' && (
+                  <label className="chip" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={seededOnly} onChange={(e) => setSeededOnly(e.target.checked)} />
+                    只看有做种（{seeded.length}）
+                  </label>
+                )}
                 {Object.entries(searchResp.sources).map(([id, meta]) => (
                   <span
                     key={id}
                     className={`badge ${!meta.ok ? 'red' : meta.count > 0 ? 'green' : 'neutral'} mono`}
                     title={meta.error || `原始 ${meta.rawCount} 条，匹配 ${meta.count} 条`}
                   >
-                    {id}: {meta.ok ? `${meta.count}条` : '超时/受限'}
+                    {indexers.find((i) => `prowlarr:${i.id}` === id)?.name ?? id} · {meta.ok ? `${meta.count}条` : '超时/受限'}
                   </span>
                 ))}
                 <button
@@ -957,7 +974,8 @@ export function MagnetHub({
                 </div>
               ) : (
                 <div className="list-rows">
-                  {searchResp.results.map((r, idx) => {
+                  {visibleResults.length === 0 && <div className="empty-state">暂无来源报告有人做种，取消筛选可查看全部结果</div>}
+                  {visibleResults.map((r, idx) => {
                     const rowKey = r.infoHash || `${r.source}-${idx}`;
                     const link = r.magnet || r.downloadUrl || '';
                     const isCopied = copiedHash === rowKey;
@@ -995,7 +1013,7 @@ export function MagnetHub({
                                   {' · 做种 '}
                                   <strong style={{ color: 'var(--green)' }}>↑{r.seeders}</strong>
                                 </>
-                              ) : null}
+                              ) : r.seedsKnown ? ' · 0 做种' : ' · 做种未知'}
                               {r.added ? ` · ${r.added}` : ''}
                             </div>
 

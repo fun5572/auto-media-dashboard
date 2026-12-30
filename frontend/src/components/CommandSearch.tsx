@@ -345,7 +345,7 @@ export function CommandSearch({ open, data, adultUnlocked = false, onClose, onTo
                         )}
                         <div className="list-row-sub mono">
                           {r.sizeBytes > 0 ? `大小 ${formatBytes(r.sizeBytes)}` : '大小未知'}
-                          {r.seeders > 0 ? ` · 做种 ↑${r.seeders}` : ''}
+                          {r.seeders > 0 ? ` · 做种 ↑${r.seeders}` : r.seedsKnown ? ' · 0 做种' : ' · 做种未知'}
                           {r.added ? ` · ${r.added}` : ''}
                         </div>
                       </div>
@@ -415,7 +415,7 @@ export function CommandSearch({ open, data, adultUnlocked = false, onClose, onTo
                         <div className="list-row-title">{r.title}</div>
                         <div className="list-row-sub mono">
                           <span className="badge neutral" style={{ marginRight: 6 }}>{r.indexer}</span>
-                          大小 {formatBytes(r.size)} · 做种 <strong style={{ color: 'var(--green)' }}>{r.seeders}</strong> / 下载 {r.leechers}
+                          大小 {formatBytes(r.size)} · 做种 <strong style={{ color: 'var(--green)' }}>{r.seeders ?? '未知'}</strong> / 下载 {r.leechers}
                         </div>
                         {link && (
                           <div
