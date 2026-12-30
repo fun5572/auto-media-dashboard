@@ -52,7 +52,9 @@ class EpisodesTest(unittest.TestCase):
                         ep.verify(p, 'gdrive:AutoMedia/TV/test.mkv', io.StringIO())
                     self.assertTrue(p.exists() and session.exists())
                 rc.return_value = json.dumps(meta)
-                ep.verify(p, 'gdrive:AutoMedia/TV/test.mkv', io.StringIO())
+                log = io.StringIO()
+                ep.verify(p, 'gdrive:AutoMedia/TV/test.mkv', log)
+                self.assertIn('Upload finished successfully:', log.getvalue())
                 self.assertFalse(session.exists())
                 self.assertTrue(p.exists())
 

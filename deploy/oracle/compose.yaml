@@ -109,6 +109,7 @@ services:
       MONITOR_CONTAINERS: ""
       ARIANG_EXTERNAL_PORT: "0"
       RCLONE_RC_URL: http://127.0.0.1:5572
+      RCLONE_UPLOAD_LOGS: /logs/qb-upload.log,/logs/aria2-upload.log,/logs/episodes.log
     ports: ["127.0.0.1:3000:3000"]
     volumes:
       - ./state/traffic:/traffic:ro

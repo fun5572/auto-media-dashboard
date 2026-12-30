@@ -108,6 +108,7 @@ def verify(path, remote, log):
     if meta["Size"] != before[1] or meta["Hashes"]["md5"] != digest or version(path) != before:
         raise ValueError("remote verification failed")
     checkpoint.unlink(missing_ok=True)
+    print("Upload finished successfully: verified episode", file=log, flush=True)
     return before
 
 
