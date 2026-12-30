@@ -17,7 +17,6 @@ STATE = Path("state/episodes/queue.json")
 CATEGORY = "tv-serial"
 RESERVE = 15 * 2**30
 STALL = 30 * 60
-SPEED_PROFILE = "Speed 1080p + 2160p"
 METADATA_WAIT = 3 * 60
 SPEED_WINDOW = 10 * 60
 SLOW = 256 * 1024
@@ -64,6 +63,7 @@ def select(job, files):
 
 def eligible(row, job, free):
     return (row.get("approved") and row.get("downloadAllowed") and (row.get("seeders") or 0) > 0
+            and row["quality"]["quality"].get("resolution") == 1080
             and row.get("mappedSeriesId") == job["series"] and row.get("mappedSeasonNumber") == job["season"]
             and (row.get("fullSeason") or (row.get("mappedEpisodeNumbers") == [job["number"]]
                  and 0 < row["size"] <= free - RESERVE)))
@@ -131,8 +131,6 @@ def start(state, torrents, free, now):
     sid, season, number = episode["seriesId"], episode["seasonNumber"], episode["episodeNumber"]
     job = dict(series=sid, season=season, number=number, episode=episode["id"],
                folder=Path(shows[sid]["path"]).name)
-    profile = son(f"qualityprofile/{shows[sid]['qualityProfileId']}")
-    job["speed"] = profile["name"] == SPEED_PROFILE
     print("Searching", sid, season, number)
     if request_source(state, job, torrents, free, now):
         return
@@ -141,11 +139,9 @@ def start(state, torrents, free, now):
     print("No eligible candidate", episode["id"])
 
 
-def rank(row, speed):
+def rank(row):
     # Seed counts are estimates. At equal availability prefer fewer bytes.
-    if speed:
-        return row["fullSeason"], -row["seeders"] / max(row["size"], 2**30), row["size"]
-    return row["fullSeason"], -row["qualityWeight"], -row["seeders"]
+    return row["fullSeason"], -row["seeders"] / max(row["size"], 2**30), row["size"]
 
 
 def request_source(state, job, torrents, free, now):
@@ -157,7 +153,7 @@ def request_source(state, job, torrents, free, now):
     for query in queries:
         rows = son("release?" + query, timeout=150)
         candidates = [r for r in rows if eligible(r, job, free)]
-        candidates.sort(key=lambda r: rank(r, job["speed"]))
+        candidates.sort(key=rank)
         for row in candidates:
             if probing and row["seeders"] <= torrents[job["hash"]]["num_seeds"]:
                 continue
@@ -173,7 +169,7 @@ def request_source(state, job, torrents, free, now):
             quality = row["quality"]["quality"]["name"]
             if not re.fullmatch(r"[\w .-]+", quality):
                 continue
-            candidate = {k: job[k] for k in ("series", "season", "number", "episode", "folder", "speed")}
+            candidate = {k: job[k] for k in ("series", "season", "number", "episode", "folder")}
             candidate.update(hash=key, pack=row["fullSeason"], quality=quality, updated=int(time.time()))
             if probing:
                 job["probe"] = candidate
@@ -332,7 +328,7 @@ def tick(state, torrents, free, now):
         return
     stopped = torrent["state"].startswith("stopped")
     if torrent["state"] == "metaDL" or not torrent["total_size"]:
-        if now - job["updated"] > (METADATA_WAIT if job.get("speed") else STALL):
+        if now - job["updated"] > METADATA_WAIT:
             retry(state, job, now, "metadata timeout")
         return
     files = qb("files?hash=" + key)
@@ -363,7 +359,7 @@ def tick(state, torrents, free, now):
             stop(key)
         complete(state, job, video, now)
         return
-    monitor = (job.get("speed") and not job.get("switched") and free > RESERVE
+    monitor = (not job.get("switched") and free > RESERVE
                and torrent["state"] in ("downloading", "stalledDL"))
     if not monitor:
         job.pop("sample", None)

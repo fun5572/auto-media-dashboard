@@ -78,16 +78,25 @@ func TestProwlarrDoesNotExposeAPIKey(t *testing.T) {
 
 func TestSeriesSearchOnAdd(t *testing.T) {
 	for _, serial := range []bool{true, false} {
+		wantProfile := 1
+		if serial {
+			wantProfile = 9
+		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/api/v3/qualityprofile" {
+				w.Write([]byte(`[{"id":1,"name":"Any"},{"id":9,"name":"HD-1080p"}]`))
+				return
+			}
 			var body struct {
-				Monitored  bool
-				AddOptions map[string]bool
+				Monitored        bool
+				QualityProfileID int
+				AddOptions       map[string]bool
 			}
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 				t.Error(err)
 			}
 			search, ok := body.AddOptions["searchForMissingEpisodes"]
-			if !ok || !body.Monitored || search == serial {
+			if !ok || !body.Monitored || search == serial || body.QualityProfileID != wantProfile {
 				t.Errorf("serial=%v got %+v", serial, body)
 			}
 			w.WriteHeader(http.StatusCreated)

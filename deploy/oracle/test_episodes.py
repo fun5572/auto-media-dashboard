@@ -30,7 +30,8 @@ class EpisodesTest(unittest.TestCase):
 
     def test_resolution_and_free_space(self):
         row = dict(approved=True, seeders=4, mappedSeriesId=1, mappedSeasonNumber=1,
-                   mappedEpisodeNumbers=[2], size=2**30, fullSeason=False, downloadAllowed=True)
+                   mappedEpisodeNumbers=[2], size=2**30, fullSeason=False, downloadAllowed=True,
+                   quality={"quality": {"resolution": 1080}})
         self.assertTrue(ep.eligible(row, self.job, ep.RESERVE + 2**30))
         self.assertFalse(ep.eligible(row, self.job, ep.RESERVE))
         for kw in [dict(approved=False), dict(seeders=0), dict(mappedEpisodeNumbers=[1,2]),
@@ -134,43 +135,41 @@ class EpisodesTest(unittest.TestCase):
                 ep.tick(state, {}, 50*2**30, 4)
                 start.assert_called_once()
 
-    def test_use_sonarr_quality_before_seeder_count(self):
+    def test_only_1080p_and_prefer_faster_sources(self):
         state = dict(wait={}, skip={})
         missing = dict(seriesId=1, id=42, seasonNumber=1, episodeNumber=2, monitored=True, hasFile=False)
         row = dict(approved=True, downloadAllowed=True, fullSeason=False, mappedSeriesId=1,
                    mappedSeasonNumber=1, mappedEpisodeNumbers=[2], size=2**30)
-        hd = dict(row, qualityWeight=1101, seeders=27, quality={"quality": {"name": "WEBDL-1080p"}})
-        sd = dict(row, qualityWeight=201, seeders=33, quality={"quality": {"name": "WEBRip-480p"}})
+        hd = dict(row, seeders=27, quality={"quality": {"name": "WEBDL-1080p", "resolution": 1080}})
+        sd = dict(row, seeders=33, quality={"quality": {"name": "WEBRip-720p", "resolution": 720}})
+        uhd = dict(row, seeders=99, quality={"quality": {"name": "WEBDL-2160p", "resolution": 2160}})
         with patch.object(ep, 'son') as api, patch.object(ep, 'qb'), patch.object(ep, 'save'), \
                 patch.object(ep, 'magnet', return_value=('a'*40, 'magnet:')) as resolve:
             api.side_effect = [{"totalRecords": 0}, [dict(id=1, monitored=True, qualityProfileId=1, path='/library/media/TV/Example')],
-                               {"records": [missing]}, {"name": "Any"}, [sd, dict(hd, seeders=2), hd]]
+                               {"records": [missing]}, [sd, uhd, dict(hd, seeders=2), hd]]
             ep.start(state, {}, 50*2**30, 1000)
             resolve.assert_called_once_with(hd)
             self.assertEqual(state["active"]["quality"], "WEBDL-1080p")
 
-    def test_speed_profile_prefers_seeds_per_gib_across_formats(self):
-        hd = dict(fullSeason=False, size=3*2**30, qualityWeight=800, seeders=31)
-        uhd = dict(hd, size=8*2**30, qualityWeight=1500, seeders=40)
-        self.assertLess(ep.rank(hd, True), ep.rank(uhd, True))
-        self.assertLess(ep.rank(dict(uhd, seeders=100), True), ep.rank(hd, True))
-        self.assertLess(ep.rank(hd, True), ep.rank(dict(hd, qualityWeight=1100, seeders=8), True))
-        self.assertLess(ep.rank(uhd, False), ep.rank(hd, False))
+    def test_rank_by_seeds_per_gib(self):
+        row = dict(fullSeason=False, size=3*2**30, seeders=31)
+        self.assertLess(ep.rank(row), ep.rank(dict(row, size=8*2**30, seeders=40)))
 
-    def test_metadata_timeout_only_shortened_for_speed_profile(self):
+    def test_metadata_timeout(self):
         with patch.object(ep, "retry") as retry:
-            for speed in (False, True):
-                state = dict(active=dict(self.job, updated=0, speed=speed))
-                ep.tick(state, self.torrent(state="metaDL"), 40*2**30, ep.METADATA_WAIT + 1)
-                self.assertEqual(retry.call_count, int(speed))
+            state = dict(active=dict(self.job, updated=0))
+            ep.tick(state, self.torrent(state="metaDL"), 40*2**30, ep.METADATA_WAIT - 1)
+            retry.assert_not_called()
+            ep.tick(state, self.torrent(state="metaDL"), 40*2**30, ep.METADATA_WAIT + 1)
+            retry.assert_called_once()
 
     def test_sustained_slow_probes_before_switching(self):
         self.files[0]["priority"] = 0
-        job = dict(self.job, speed=True, index=1, updated=0)
+        job = dict(self.job, index=1, updated=0)
         state = dict(active=job, held={}, skip={})
         row = dict(approved=True, downloadAllowed=True, fullSeason=False, mappedSeriesId=1, seeders=31,
                    mappedSeasonNumber=1, mappedEpisodeNumbers=[2], size=2**30,
-                   quality={"quality": {"name": "HDTV-1080p"}})
+                   quality={"quality": {"name": "HDTV-1080p", "resolution": 1080}})
         free = 40*2**30
         torrents = self.torrent(progress=.1, completed=1000, dlspeed=100)
         other = 'b'*40
@@ -198,7 +197,7 @@ class EpisodesTest(unittest.TestCase):
         for change in [dict(dlspeed=ep.SLOW), dict(progress=.6), dict(state="stoppedDL"),
                        dict(completed=ep.SPEED_WINDOW * ep.SLOW)]:
             t = self.torrent(**{"progress": .1, "completed": 1000, "dlspeed": 100, **change})
-            job = dict(self.job, speed=True, index=1, updated=0, sample=[0, 0])
+            job = dict(self.job, index=1, updated=0, sample=[0, 0])
             with patch.object(ep, "qb", return_value=self.files), patch.object(ep, "request_source") as source:
                 ep.tick(dict(active=job), t, 40*2**30, ep.SPEED_WINDOW)
                 source.assert_not_called()
@@ -208,7 +207,7 @@ class EpisodesTest(unittest.TestCase):
         other = 'b'*40
         for phase in ("metaDL", "stoppedDL"):
             probe = dict(self.job, hash=other, updated=0)
-            job = dict(self.job, speed=True, index=1, updated=0, probe=probe)
+            job = dict(self.job, index=1, updated=0, probe=probe)
             state = dict(active=job, held={}, skip={})
             torrents = self.torrent(progress=.1, completed=1000, dlspeed=100)
             torrents[other] = dict(hash=other, category=ep.CATEGORY, save_path=ep.directory(other),

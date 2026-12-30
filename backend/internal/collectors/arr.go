@@ -928,6 +928,22 @@ func (a *ArrCollector) AddSeries(ctx context.Context, raw map[string]interface{}
 	if a.cfg.SonarrKey == "" {
 		return fmt.Errorf("Sonarr 未配置")
 	}
+	if a.cfg.SonarrEpisodeQueue {
+		var profiles []state.QualityProfile
+		if _, err := a.doJSON(ctx, http.MethodGet, a.cfg.SonarrURL+"/api/v3/qualityprofile", a.cfg.SonarrKey, nil, &profiles); err != nil {
+			return err
+		}
+		qualityProfileID = 0
+		for _, profile := range profiles {
+			if profile.Name == "HD-1080p" {
+				qualityProfileID = profile.ID
+				break
+			}
+		}
+		if qualityProfileID == 0 {
+			return fmt.Errorf("Sonarr 缺少 HD-1080p 质量配置")
+		}
+	}
 	raw["qualityProfileId"] = qualityProfileID
 	raw["rootFolderPath"] = rootFolderPath
 	raw["monitored"] = true
