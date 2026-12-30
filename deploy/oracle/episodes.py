@@ -17,6 +17,10 @@ STATE = Path("state/episodes/queue.json")
 CATEGORY = "tv-serial"
 RESERVE = 15 * 2**30
 STALL = 30 * 60
+SPEED_PROFILE = "Speed 1080p + 2160p"
+METADATA_WAIT = 3 * 60
+SPEED_WINDOW = 10 * 60
+SLOW = 256 * 1024
 TV = Path("/library/media/TV")
 MOUNT = Path("drive/media")
 VIDEO = {".mkv", ".mp4", ".m4v", ".avi", ".ts", ".webm"}
@@ -126,13 +130,37 @@ def start(state, torrents, free, now):
         return
     sid, season, number = episode["seriesId"], episode["seasonNumber"], episode["episodeNumber"]
     job = dict(series=sid, season=season, number=number, episode=episode["id"],
-               folder=Path(shows[sid]["path"]).name, updated=now)
+               folder=Path(shows[sid]["path"]).name)
+    profile = son(f"qualityprofile/{shows[sid]['qualityProfileId']}")
+    job["speed"] = profile["name"] == SPEED_PROFILE
     print("Searching", sid, season, number)
-    for query in (f"episodeId={episode['id']}", f"seriesId={sid}&seasonNumber={season}"):
+    if request_source(state, job, torrents, free, now):
+        return
+    state["wait"][str(episode["id"])] = now + 6 * 3600
+    state["next"] = now + 90
+    print("No eligible candidate", episode["id"])
+
+
+def rank(row, speed):
+    # Seed counts are estimates. At equal availability prefer fewer bytes.
+    if speed:
+        return row["fullSeason"], -row["seeders"] / max(row["size"], 2**30), row["size"]
+    return row["fullSeason"], -row["qualityWeight"], -row["seeders"]
+
+
+def request_source(state, job, torrents, free, now):
+    probing = "hash" in job
+    sid, season, number = job["series"], job["season"], job["number"]
+    queries = [f"episodeId={job['episode']}"]
+    if not probing:
+        queries.append(f"seriesId={sid}&seasonNumber={season}")
+    for query in queries:
         rows = son("release?" + query, timeout=150)
         candidates = [r for r in rows if eligible(r, job, free)]
-        candidates.sort(key=lambda r: (r["fullSeason"], -r["qualityWeight"], -r["seeders"]))
+        candidates.sort(key=lambda r: rank(r, job["speed"]))
         for row in candidates:
+            if probing and row["seeders"] <= torrents[job["hash"]]["num_seeds"]:
+                continue
             try:
                 result = magnet(row)
             except OSError:
@@ -145,16 +173,18 @@ def start(state, torrents, free, now):
             quality = row["quality"]["quality"]["name"]
             if not re.fullmatch(r"[\w .-]+", quality):
                 continue
-            job.update(hash=key, pack=row["fullSeason"], quality=quality)
-            state["active"] = job
+            candidate = {k: job[k] for k in ("series", "season", "number", "episode", "folder", "speed")}
+            candidate.update(hash=key, pack=row["fullSeason"], quality=quality, updated=int(time.time()))
+            if probing:
+                job["probe"] = candidate
+            else:
+                state["active"] = candidate
             save(state)
             qb("add", urls=link, category=CATEGORY, savepath=directory(key), autoTMM="false",
                stopCondition="MetadataReceived", stopped="false")
-            print("Requested metadata", sid, season, number, quality, "pack", job["pack"])
-            return
-    state["wait"][str(episode["id"])] = now + 6 * 3600
-    state["next"] = now + 90
-    print("No eligible candidate", episode["id"])
+            print("Requested metadata", sid, season, number, quality, "pack", candidate["pack"])
+            return True
+    return False
 
 
 def directory(key):
@@ -240,6 +270,37 @@ def complete(state, job, video, now):
     print("Sonarr imported, requested local cleanup", job["episode"])
 
 
+def slow(torrent):
+    return (torrent["state"] in ("downloading", "stalledDL")
+            and torrent["progress"] < .5 and torrent["dlspeed"] < SLOW)
+
+
+def check_probe(state, job, torrents, free, now):
+    # Only the metadata is fetched alongside the original download.
+    probe = job["probe"]
+    key = probe["hash"]
+    other = torrents.get(key)
+    if other and not owned(other, key):
+        raise ValueError("unmanaged probe")
+    original = torrents.get(job["hash"])
+    if original and slow(original) and free > RESERVE:
+        if other and other["state"].startswith("stopped") and other["total_size"] > 0:
+            video = select(probe, qb("files?hash=" + key))
+            if video and video["size"] <= free - RESERVE:
+                retry(state, job, now, "sustained low throughput")
+                probe["switched"] = True
+                state["active"] = probe
+                return
+        elif now - probe["updated"] < METADATA_WAIT:
+            return
+    if other:
+        if not other["state"].startswith("stopped"):
+            stop(key)
+        state["held"].setdefault(str(job["episode"]), []).append(key)
+    state["skip"][key] = now + 24 * 3600
+    del job["probe"]
+
+
 def tick(state, torrents, free, now):
     # qBittorrent acknowledges deletion before the files disappear.
     cleanup = state.get("cleanup")
@@ -255,6 +316,12 @@ def tick(state, torrents, free, now):
         return
     key = job["hash"]
     torrent = torrents.get(key)
+    if torrent and not owned(torrent, key):
+        raise ValueError("unmanaged torrent")
+    if "probe" in job:
+        check_probe(state, job, torrents, free, now)
+        if state.get("active") is not job or "probe" in job:
+            return
     if not torrent:
         if now - job["updated"] > 180 and "verified" not in job:
             state["wait"][str(job["episode"])] = now + 3600
@@ -263,11 +330,9 @@ def tick(state, torrents, free, now):
             state["held"].pop(str(job["episode"]), None)
             del state["active"]
         return
-    if not owned(torrent, key):
-        raise ValueError("unmanaged torrent")
     stopped = torrent["state"].startswith("stopped")
     if torrent["state"] == "metaDL" or not torrent["total_size"]:
-        if now - job["updated"] > STALL:
+        if now - job["updated"] > (METADATA_WAIT if job.get("speed") else STALL):
             retry(state, job, now, "metadata timeout")
         return
     files = qb("files?hash=" + key)
@@ -298,6 +363,10 @@ def tick(state, torrents, free, now):
             stop(key)
         complete(state, job, video, now)
         return
+    monitor = (job.get("speed") and not job.get("switched") and free > RESERVE
+               and torrent["state"] in ("downloading", "stalledDL"))
+    if not monitor:
+        job.pop("sample", None)
     if free < RESERVE:
         if not stopped:
             stop(key)
@@ -318,6 +387,13 @@ def tick(state, torrents, free, now):
         job.update(bytes=torrent["completed"], updated=now)
     elif now - job["updated"] > STALL:
         retry(state, job, now, "no progress")
+        return
+    if monitor:
+        since, done = job.setdefault("sample", [now, torrent["completed"]])
+        if now - since >= SPEED_WINDOW:
+            job["sample"] = [now, torrent["completed"]]
+            if slow(torrent) and torrent["completed"] - done < SLOW * (now - since):
+                request_source(state, job, torrents, free, now)
 
 
 def main():

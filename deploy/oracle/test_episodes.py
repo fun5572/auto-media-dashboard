@@ -69,7 +69,7 @@ class EpisodesTest(unittest.TestCase):
     def torrent(self, **changes):
         key = self.job['hash']
         t = dict(hash=key, save_path=ep.directory(key), category=ep.CATEGORY, state='downloading',
-                 total_size=2**31, amount_left=2**30, completed=0)
+                 total_size=2**31, amount_left=2**30, completed=0, num_seeds=1)
         return {key: dict(t, **changes)}
 
     def test_low_disk_stops_only_active_job_then_resumes(self):
@@ -143,8 +143,84 @@ class EpisodesTest(unittest.TestCase):
         sd = dict(row, qualityWeight=201, seeders=33, quality={"quality": {"name": "WEBRip-480p"}})
         with patch.object(ep, 'son') as api, patch.object(ep, 'qb'), patch.object(ep, 'save'), \
                 patch.object(ep, 'magnet', return_value=('a'*40, 'magnet:')) as resolve:
-            api.side_effect = [{"totalRecords": 0}, [dict(id=1, monitored=True, path='/library/media/TV/Example')],
-                               {"records": [missing]}, [sd, dict(hd, seeders=2), hd]]
+            api.side_effect = [{"totalRecords": 0}, [dict(id=1, monitored=True, qualityProfileId=1, path='/library/media/TV/Example')],
+                               {"records": [missing]}, {"name": "Any"}, [sd, dict(hd, seeders=2), hd]]
             ep.start(state, {}, 50*2**30, 1000)
             resolve.assert_called_once_with(hd)
             self.assertEqual(state["active"]["quality"], "WEBDL-1080p")
+
+    def test_speed_profile_prefers_seeds_per_gib_across_formats(self):
+        hd = dict(fullSeason=False, size=3*2**30, qualityWeight=800, seeders=31)
+        uhd = dict(hd, size=8*2**30, qualityWeight=1500, seeders=40)
+        self.assertLess(ep.rank(hd, True), ep.rank(uhd, True))
+        self.assertLess(ep.rank(dict(uhd, seeders=100), True), ep.rank(hd, True))
+        self.assertLess(ep.rank(hd, True), ep.rank(dict(hd, qualityWeight=1100, seeders=8), True))
+        self.assertLess(ep.rank(uhd, False), ep.rank(hd, False))
+
+    def test_metadata_timeout_only_shortened_for_speed_profile(self):
+        with patch.object(ep, "retry") as retry:
+            for speed in (False, True):
+                state = dict(active=dict(self.job, updated=0, speed=speed))
+                ep.tick(state, self.torrent(state="metaDL"), 40*2**30, ep.METADATA_WAIT + 1)
+                self.assertEqual(retry.call_count, int(speed))
+
+    def test_sustained_slow_probes_before_switching(self):
+        self.files[0]["priority"] = 0
+        job = dict(self.job, speed=True, index=1, updated=0)
+        state = dict(active=job, held={}, skip={})
+        row = dict(approved=True, downloadAllowed=True, fullSeason=False, mappedSeriesId=1, seeders=31,
+                   mappedSeasonNumber=1, mappedEpisodeNumbers=[2], size=2**30,
+                   quality={"quality": {"name": "HDTV-1080p"}})
+        free = 40*2**30
+        torrents = self.torrent(progress=.1, completed=1000, dlspeed=100)
+        other = 'b'*40
+        with patch.object(ep, "stop") as stop, patch.object(ep, "save"), patch.object(ep, "son", return_value=[row]), \
+                patch.object(ep, "qb", return_value=self.files) as qb, patch.object(ep, "magnet", return_value=(other, 'magnet:')):
+            ep.tick(state, torrents, free, 0)
+            ep.tick(state, torrents, free, ep.SPEED_WINDOW - 1)
+            self.assertNotIn("probe", job)
+            torrents[job["hash"]]["completed"] += 5000
+            ep.tick(state, torrents, free, ep.SPEED_WINDOW)
+            self.assertEqual(job["probe"]["hash"], other)
+            self.assertEqual(qb.call_args.kwargs["stopCondition"], "MetadataReceived")
+            stop.assert_not_called()
+            torrents[other] = dict(hash=other, category=ep.CATEGORY, save_path=ep.directory(other),
+                                   total_size=2**30, state="stoppedDL")
+            ep.tick(state, torrents, free, ep.SPEED_WINDOW + 30)
+            stop.assert_called_once_with(job["hash"])
+            self.assertEqual(state["active"]["hash"], other)
+            self.assertNotIn("index", state["active"])
+            self.assertTrue(state["active"]["switched"])
+            self.assertEqual(state["held"]["42"], [job["hash"]])
+
+    def test_no_switch_when_recovered_paused_or_almost_done(self):
+        self.files[0]["priority"] = 0
+        for change in [dict(dlspeed=ep.SLOW), dict(progress=.6), dict(state="stoppedDL"),
+                       dict(completed=ep.SPEED_WINDOW * ep.SLOW)]:
+            t = self.torrent(**{"progress": .1, "completed": 1000, "dlspeed": 100, **change})
+            job = dict(self.job, speed=True, index=1, updated=0, sample=[0, 0])
+            with patch.object(ep, "qb", return_value=self.files), patch.object(ep, "request_source") as source:
+                ep.tick(dict(active=job), t, 40*2**30, ep.SPEED_WINDOW)
+                source.assert_not_called()
+
+    def test_probe_timeout_or_mismatched_episode_keeps_original(self):
+        self.files[0]["priority"] = 0
+        other = 'b'*40
+        for phase in ("metaDL", "stoppedDL"):
+            probe = dict(self.job, hash=other, updated=0)
+            job = dict(self.job, speed=True, index=1, updated=0, probe=probe)
+            state = dict(active=job, held={}, skip={})
+            torrents = self.torrent(progress=.1, completed=1000, dlspeed=100)
+            torrents[other] = dict(hash=other, category=ep.CATEGORY, save_path=ep.directory(other),
+                                   total_size=2**30, state=phase)
+            def files(endpoint):
+                return self.files[:1] if endpoint.endswith(other) else self.files
+            with patch.object(ep, "stop") as stop, patch.object(ep, "qb", side_effect=files):
+                ep.tick(state, torrents, 40*2**30, ep.METADATA_WAIT + 1)
+                self.assertIs(state["active"], job)
+                self.assertNotIn("probe", job)
+                self.assertEqual(state["held"]["42"], [other])
+                if phase == "metaDL":
+                    stop.assert_called_once_with(other)
+                else:
+                    stop.assert_not_called()
