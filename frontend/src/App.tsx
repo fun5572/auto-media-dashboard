@@ -31,7 +31,8 @@ interface ToastItem {
 export function App() {
   const [data, setData] = useState<DashboardSnapshot | null>(null);
   const [sseConnected, setSseConnected] = useState(false);
-  const [tab, setTab] = useState<TabKey>('overview');
+  const ariaPage = window.location.pathname === '/aria2/';
+  const [tab, setTab] = useState<TabKey>(ariaPage ? 'downloads' : 'overview');
   const [refreshing, setRefreshing] = useState(false);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -327,6 +328,7 @@ export function App() {
 
           {tab === 'downloads' && (
             <DownloadCenter
+              initialSource={ariaPage ? 'aria2' : 'all'}
               data={data}
               onOpenAddDownload={() => setAddDownloadOpen(true)}
               onToast={showToast}
@@ -350,6 +352,7 @@ export function App() {
       />
 
       <AddDownloadModal
+        initialSource={ariaPage ? 'aria2' : 'qb'}
         open={addDownloadOpen}
         onClose={() => setAddDownloadOpen(false)}
         onToast={showToast}

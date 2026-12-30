@@ -107,7 +107,7 @@ export function ServiceDock({ data, hostIp }: Props) {
         {cards.filter((c) => c.id !== 'jellyfin' || c.configured).map((c) => (
           <a
             key={c.id}
-            href={c.url}
+            href={data.servicePaths && c.id !== 'jellyfin' ? `/${c.id}/` : c.url}
             target="_blank"
             rel="noreferrer"
             className="service-card"
@@ -139,7 +139,7 @@ export function ServiceDock({ data, hostIp }: Props) {
 
             <div className="service-foot">
               <span>{c.desc}</span>
-              {c.url && <span className="launch-link">打开 <ExternalLink size={11} /></span>}
+              {(c.url || data.servicePaths) && <span className="launch-link">打开 <ExternalLink size={11} /></span>}
             </div>
           </a>
         ))}

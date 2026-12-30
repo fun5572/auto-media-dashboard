@@ -43,6 +43,9 @@ services:
 
   prowlarr:
     <<: *linuxserver
+    environment:
+      <<: *user
+      PROWLARR__SERVER__URLBASE: /prowlarr
     image: lscr.io/linuxserver/prowlarr@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f
     ports: ["127.0.0.1:9696:9696"]
     volumes:
@@ -50,6 +53,9 @@ services:
 
   radarr:
     <<: *linuxserver
+    environment:
+      <<: *user
+      RADARR__SERVER__URLBASE: /radarr
     image: lscr.io/linuxserver/radarr@sha256:70ac2568d013c5dbdd19c4d44096aa21bf6bd4f72df1c0acbb5a032074b3ca3d
     ports: ["127.0.0.1:7878:7878"]
     volumes:
@@ -59,6 +65,9 @@ services:
 
   sonarr:
     <<: *linuxserver
+    environment:
+      <<: *user
+      SONARR__SERVER__URLBASE: /sonarr
     image: lscr.io/linuxserver/sonarr@sha256:cc6192b35a9e29b784f7ea5f5d0aed048efbecc31289283c502814c51cb56ec7
     ports: ["127.0.0.1:8989:8989"]
     volumes:
@@ -88,6 +97,10 @@ services:
     environment:
       TZ: Asia/Shanghai
       DASHBOARD_PASSWORD_FILE: /run/secrets/media.password
+      DASHBOARD_SERVICE_PATHS: "true"
+      PROWLARR_INTERNAL_URL: http://prowlarr:9696/prowlarr
+      RADARR_INTERNAL_URL: http://radarr:7878/radarr
+      SONARR_INTERNAL_URL: http://sonarr:8989/sonarr
       JELLYFIN_ENABLED: "false"
       QB_INTERNAL_URL: http://qbittorrent:8090
       ARIA2_INTERNAL_URL: http://aria2:6800/jsonrpc

@@ -98,6 +98,10 @@ func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !active {
+		if r.Method == http.MethodGet && serviceRoot(r.URL.Path) {
+			http.Redirect(w, r, "/login?next="+r.URL.Path, http.StatusSeeOther)
+			return
+		}
 		switch r.URL.Path {
 		case "/", "/index.html":
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -111,7 +115,7 @@ func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Revoke long-lived event streams when the session ends, including on other tabs.
-	if r.URL.Path == "/api/events" {
+	if r.URL.Path == "/api/events" || r.Header.Get("Upgrade") != "" {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		stop := context.AfterFunc(current.ctx, cancel)
@@ -122,8 +126,8 @@ func (l *login) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func destination(r *http.Request) string {
-	if r.URL.Query().Get("next") == "/watch/" {
-		return "/watch/"
+	if next := r.URL.Query().Get("next"); next == "/watch/" || serviceRoot(next) {
+		return next
 	}
 	return "/"
 }

@@ -16,6 +16,6 @@ def local_client(*handlers):
 def arr(service, endpoint):
     port = {"radarr": 7878, "sonarr": 8989}[service]
     key = ET.parse(f"state/{service}/config.xml").findtext("ApiKey")
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/api/v3/{endpoint}", headers={"X-Api-Key": key})
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/{service}/api/v3/{endpoint}", headers={"X-Api-Key": key})
     with local_client().open(req, timeout=20) as response:
         return json.load(response)

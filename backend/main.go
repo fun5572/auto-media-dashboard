@@ -151,6 +151,11 @@ func main() {
 
 	var handler http.Handler = mux
 	if passwordFile != "" {
+		if cfg.ServicePaths {
+			if err := web.RegisterServices(mux, cfg); err != nil {
+				log.Fatal(err)
+			}
+		}
 		var err error
 		handler, err = web.WithLogin(mux, passwordFile)
 		if err != nil {
@@ -256,6 +261,7 @@ func (s *Server) refreshAll(ctx context.Context) {
 
 	s.store.Update(func(snap *state.DashboardSnapshot, ring *[]state.SpeedPoint) {
 		snap.Host = hostInfo
+		snap.ServicePaths = s.cfg.ServicePaths
 		snap.Health.Containers = containers
 		snap.Health.Alerts = arrBundle.Alerts
 		snap.Services.Prowlarr = arrBundle.Prowlarr

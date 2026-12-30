@@ -94,7 +94,13 @@ python3 -B -m unittest discover -s app/deploy/oracle -p 'test_*.py'
 sudo systemctl enable --now auto-media-subtitles.timer
 ```
 
-通过 SSH 端口转发访问。将命令末尾的 `my-server` 替换为自己的 SSH 别名。首次需在 Prowlarr 添加并测试索引源。
+## 通过控制台打开管理页
+
+Oracle 模板开启 `DASHBOARD_SERVICE_PATHS=true`。在登录保护开启的可写模式下，服务卡片通过同一 HTTPS 域名访问 `/prowlarr/`、`/radarr/`、`/sonarr/` 和 `/qbittorrent/`。面板登录后仍需使用各服务的管理账号。Aria2 没有独立网页，`/aria2/` 打开下载中心，默认筛选 Aria2 并将新建下载设为 Aria2。无需暴露 JSON-RPC 端口。
+
+首次配置时，将控制台域名加入 qBittorrent 的 Web UI 服务器域名列表，保留已有主机名与 CSRF 校验。三个 Arr 服务的 URL Base 由 Compose 环境变量设置，更新后运行 `python3 app/deploy/oracle/configure.py` 同步 Prowlarr 应用地址。控制台和宿主机脚本也要使用对应的路径。域名反代应保留 Host 和 Origin，支持 WebSocket，并将这些请求交给面板验证登录。
+
+如需在本机直连后台，可通过 SSH 转发端口。将命令末尾的 `my-server` 替换为自己的 SSH 别名。首次需在 Prowlarr 添加并测试索引源。
 
 ```sh
 ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 -L 127.0.0.1:8090:127.0.0.1:8090 \
@@ -102,4 +108,4 @@ ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 -L 127.0.0.1:8090:127.0.0.1:8090 \
   -L 127.0.0.1:8989:127.0.0.1:8989 my-server
 ```
 
-打开 [面板](http://127.0.0.1:3000/)。qBittorrent、Prowlarr、Radarr、Sonarr 默认用户名为 `admin`。密码由宿主机随机生成，分别保存在 `secrets/dashboard.env` 和 `secrets/<服务名>.password`。不要公开 `secrets`、`state`、日志或展开后的 Compose 配置。
+隧道连接后可打开[面板](http://127.0.0.1:3000/)、[qBittorrent](http://127.0.0.1:8090/)、[Prowlarr](http://127.0.0.1:9696/prowlarr/)、[Radarr](http://127.0.0.1:7878/radarr/) 或 [Sonarr](http://127.0.0.1:8989/sonarr/)。后四项默认用户名为 `admin`。密码由宿主机随机生成，分别保存在 `secrets/dashboard.env` 和 `secrets/<服务名>.password`。不要公开 `secrets`、`state`、日志或展开后的 Compose 配置。

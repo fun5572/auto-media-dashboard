@@ -15,6 +15,7 @@ type Config struct {
 	DockerSockPath    string
 	MonitorContainers []string
 	ReadOnlyMode      bool
+	ServicePaths      bool
 
 	ProwlarrURL string
 	ProwlarrKey string
@@ -95,6 +96,8 @@ func Load() Config {
 	if strings.EqualFold(os.Getenv("JELLYFIN_ENABLED"), "false") {
 		cfg.JellyfinURL, cfg.JellyfinKey, cfg.JellyfinExternalPort = "", "", 0
 	}
+	cfg.ServicePaths = strings.EqualFold(os.Getenv("DASHBOARD_SERVICE_PATHS"), "true") && !cfg.ReadOnlyMode &&
+		os.Getenv("DASHBOARD_PASSWORD_FILE") != "" && !strings.EqualFold(os.Getenv("DEMO_MODE"), "true")
 	if os.Getenv("ARIANG_EXTERNAL_PORT") == "0" {
 		cfg.AriaNgExternalPort = 0
 	}

@@ -23,7 +23,7 @@ env.write_text(''.join(f'{k}={v}\n' for k, v in values.items()))
 
 def api(app, path, obj=None, method=None):
     version = 1 if app == 'prowlarr' else 3
-    url = f'http://127.0.0.1:{ports[app]}/api/v{version}/{path}'
+    url = f'http://127.0.0.1:{ports[app]}/{app}/api/v{version}/{path}'
     req = urllib.request.Request(url, json.dumps(obj).encode() if obj is not None else None,
                                  {'X-Api-Key': keys[app], 'Content-Type': 'application/json'}, method=method)
     with client.open(req, timeout=60) as res:
@@ -31,7 +31,16 @@ def api(app, path, obj=None, method=None):
 
 
 def connect(app, path, name, settings):
-    if any(x['name'] == name for x in api(app, path)):
+    for current in api(app, path):
+        if current['name'] != name:
+            continue
+        if path == 'applications' and any(f['name'] in ('baseUrl', 'prowlarrUrl')
+                                          and f.get('value') != settings[f['name']] for f in current['fields']):
+            for field in current['fields']:
+                if field['name'] in settings:
+                    field['value'] = settings[field['name']]
+            api(app, f"{path}/{current['id']}", current, 'PUT')
+            print(app, 'updated paths for', name)
         return
     obj = next(x for x in api(app, path + '/schema') if x['implementation'] == name)
     obj.update(name=name, enable=True)
@@ -57,7 +66,7 @@ for app in ports:
     connect(app, 'downloadclient', 'QBittorrent',
             dict(host='qbittorrent', port=8090, username='admin', password=values['HOMEPAGE_VAR_QB_PASS']))
     connect('prowlarr', 'applications', app.capitalize(),
-            dict(prowlarrUrl='http://prowlarr:9696', baseUrl=f'http://{app}:{ports[app]}', apiKey=keys[app]))
+            dict(prowlarrUrl='http://prowlarr:9696/prowlarr', baseUrl=f'http://{app}:{ports[app]}/{app}', apiKey=keys[app]))
     root = '/library/media/' + ('Movies' if app == 'radarr' else 'TV')
     if not os.path.ismount('drive/media'):
         raise SystemExit('Google Drive mount required for library folders')

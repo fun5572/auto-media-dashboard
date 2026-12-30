@@ -121,6 +121,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		p = "/index.html"
 	}
 	asset, ok := h.assets[p]
+	if !ok && radarrWorkerImport(r) {
+		http.Redirect(w, r, "/radarr"+p, http.StatusTemporaryRedirect)
+		return
+	}
 	if !ok {
 		// SPA fallback for client routes
 		if !strings.Contains(path.Base(p), ".") {

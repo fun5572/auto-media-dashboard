@@ -320,6 +320,7 @@ export interface DashboardSnapshot {
   generatedAt: string;
   readOnly: boolean;
   loginEnabled?: boolean;
+  servicePaths?: boolean;
   host: HostInfo;
   health: HealthSummary;
   services: {

@@ -351,6 +351,7 @@ type DashboardSnapshot struct {
 	GeneratedAt time.Time      `json:"generatedAt"`
 	ReadOnly    bool           `json:"readOnly"`
 	LoginEnabled bool          `json:"loginEnabled,omitempty"`
+	ServicePaths bool          `json:"servicePaths,omitempty"`
 	Host        HostInfo       `json:"host"`
 	Health      HealthSummary  `json:"health"`
 	Services    ServicesState  `json:"services"`

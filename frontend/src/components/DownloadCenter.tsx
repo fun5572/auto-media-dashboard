@@ -13,6 +13,7 @@ import { api, formatBytes, formatETA, formatSpeed } from '../api';
 import type { DashboardSnapshot, SpeedPoint } from '../types';
 
 interface Props {
+  initialSource?: 'all' | 'aria2';
   data: DashboardSnapshot;
   onOpenAddDownload: () => void;
   onToast: (msg: string, ok?: boolean) => void;
@@ -68,8 +69,8 @@ function SpeedSparkline({ points }: { points: SpeedPoint[] }) {
   );
 }
 
-export function DownloadCenter({ data, onOpenAddDownload, onToast }: Props) {
-  const [filter, setFilter] = useState<FilterKey>('all');
+export function DownloadCenter({ data, onOpenAddDownload, onToast, initialSource = 'all' }: Props) {
+  const [filter, setFilter] = useState<FilterKey>(initialSource);
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 

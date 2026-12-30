@@ -4,15 +4,17 @@ import { api, formatBytes, formatUptime } from '../api';
 import type { DashboardSnapshot } from '../types';
 
 export function AddDownloadModal({
+  initialSource,
   open,
   onClose,
   onToast,
 }: {
+  initialSource: 'qb' | 'aria2';
   open: boolean;
   onClose: () => void;
   onToast: (msg: string, ok?: boolean) => void;
 }) {
-  const [source, setSource] = useState<'qb' | 'aria2'>('qb');
+  const [source, setSource] = useState<'qb' | 'aria2'>(initialSource);
   const [url, setUrl] = useState('');
   const [savePath, setSavePath] = useState('');
   const [category, setCategory] = useState('');
