@@ -1,5 +1,5 @@
 [Unit]
-Description=Transfer one monitored Sonarr episode at a time
+Description=Manage concurrent Sonarr downloads and verify each episode before cleanup
 After=network-online.target docker.service auto-media-drive.service
 
 [Service]

@@ -15,6 +15,7 @@ from local_api import arr, local_client
 
 STATE = Path("state/episodes/queue.json")
 CATEGORY = "tv-serial"
+MAX_JOBS = 4
 RESERVE = 15 * 2**30
 STALL = 30 * 60
 METADATA_WAIT = 3 * 60
@@ -116,15 +117,24 @@ def verify(path, remote, log):
     return before
 
 
+def claimed(state):
+    return {item["hash"] for job in state["jobs"].values()
+            for item in (job, job.get("probe")) if item}
+
+
 def start(state, torrents, free, now):
-    if now < state.get("next", 0) or free <= RESERVE or son("queue")["totalRecords"]:
+    if (len(state["jobs"]) >= MAX_JOBS or now < state.get("next", 0)
+            or free <= RESERVE or son("queue")["totalRecords"]):
         return
-    if any(t["category"] == CATEGORY and not t["state"].startswith("stopped") for t in torrents.values()):
+    busy = claimed(state)
+    if any(t["category"] == CATEGORY and k not in busy
+           and not t["state"].startswith("stopped") for k, t in torrents.items()):
         return
     shows = {s["id"]: s for s in son("series") if s["monitored"] and Path(s["path"]).parent == TV}
     missing = son("wanted/missing?monitored=true&pageSize=1000&sortKey=airDateUtc&sortDirection=ascending")
     episode = next((e for e in missing["records"] if e["seriesId"] in shows and e["seasonNumber"] > 0
-                    and e["monitored"] and not e["hasFile"] and state["wait"].get(str(e["id"]), 0) <= now), None)
+                    and e["monitored"] and not e["hasFile"] and str(e["id"]) not in state["jobs"]
+                    and state["wait"].get(str(e["id"]), 0) <= now), None)
     if not episode:
         state["next"] = now + 300
         return
@@ -134,7 +144,7 @@ def start(state, torrents, free, now):
     print("Searching", sid, season, number)
     if request_source(state, job, torrents, free, now):
         return
-    state["wait"][str(episode["id"])] = now + 6 * 3600
+    state["wait"].setdefault(str(episode["id"]), now + 6 * 3600)
     state["next"] = now + 90
     print("No eligible candidate", episode["id"])
 
@@ -150,6 +160,7 @@ def request_source(state, job, torrents, free, now):
     queries = [f"episodeId={job['episode']}"]
     if not probing:
         queries.append(f"seriesId={sid}&seasonNumber={season}")
+    busy = claimed(state)
     for query in queries:
         rows = son("release?" + query, timeout=150)
         candidates = [r for r in rows if eligible(r, job, free)]
@@ -164,7 +175,11 @@ def request_source(state, job, torrents, free, now):
             if not result:
                 continue
             key, link = result
-            if key in torrents or state["skip"].get(key, 0) > now:
+            if key in busy and row["fullSeason"] and not probing:
+                # One qBittorrent job cannot select two episodes from the same pack.
+                state["wait"][str(job["episode"])] = now + 180
+                continue
+            if key in busy or key in torrents or state["skip"].get(key, 0) > now:
                 continue
             quality = row["quality"]["quality"]["name"]
             if not re.fullmatch(r"[\w .-]+", quality):
@@ -174,7 +189,7 @@ def request_source(state, job, torrents, free, now):
             if probing:
                 job["probe"] = candidate
             else:
-                state["active"] = candidate
+                state["jobs"][str(job["episode"])] = candidate
             save(state)
             qb("add", urls=link, category=CATEGORY, savepath=directory(key), autoTMM="false",
                stopCondition="MetadataReceived", stopped="false")
@@ -210,7 +225,7 @@ def retry(state, job, now, reason):
     state["skip"][key] = now + 24 * 3600
     # Retain partial payloads until a replacement is verified.
     state["held"].setdefault(str(job["episode"]), []).append(key)
-    del state["active"]
+    del state["jobs"][str(job["episode"])]
     print("Switching source", job["episode"], reason)
 
 
@@ -262,7 +277,7 @@ def complete(state, job, video, now):
         qb("delete", hashes=owner, deleteFiles="true")
     state["cleanup"] = {"hash": key, "path": str(path)}
     state["held"].pop(str(job["episode"]), None)
-    del state["active"]
+    del state["jobs"][str(job["episode"])]
     print("Sonarr imported, requested local cleanup", job["episode"])
 
 
@@ -285,7 +300,7 @@ def check_probe(state, job, torrents, free, now):
             if video and video["size"] <= free - RESERVE:
                 retry(state, job, now, "sustained low throughput")
                 probe["switched"] = True
-                state["active"] = probe
+                state["jobs"][str(job["episode"])] = probe
                 return
         elif now - probe["updated"] < METADATA_WAIT:
             return
@@ -306,25 +321,46 @@ def tick(state, torrents, free, now):
             return
         del state["cleanup"]
         print("Local cleanup confirmed")
-    job = state.get("active")
-    if not job:
-        start(state, torrents, free, now)
-        return
+    jobs = state.setdefault("jobs", {})
+    if "active" in state:  # Adopt the original single download in place.
+        old = state.pop("active")
+        jobs[str(old["episode"])] = old
+
+    # Reserve remaining bytes for running downloads, including manual tasks.
+    pending = sum(max(0, t["amount_left"]) for t in torrents.values()
+                  if not t["state"].startswith("stopped"))
+    finished = []
+    for job in list(jobs.values()):
+        pending += advance(state, job, torrents, free, free - pending, now, finished) or 0
+    if finished:
+        # Serialize writes to the Drive progress log. Rotate while waiting for a rescan.
+        job, video = finished[0]
+        key = str(job["episode"])
+        jobs[key] = jobs.pop(key)
+        save(state)
+        complete(state, job, video, now)
+    elif len(jobs) < MAX_JOBS:
+        start(state, torrents, free - pending, now)
+
+
+def advance(state, job, torrents, free, available, now, finished):
+    """Check one download and return newly committed bytes for this pass."""
     key = job["hash"]
     torrent = torrents.get(key)
     if torrent and not owned(torrent, key):
         raise ValueError("unmanaged torrent")
     if "probe" in job:
-        check_probe(state, job, torrents, free, now)
-        if state.get("active") is not job or "probe" in job:
+        released = max(0, torrent["amount_left"]) if torrent else 0
+        check_probe(state, job, torrents, available + released, now)
+        if state["jobs"].get(str(job["episode"])) is not job or "probe" in job:
             return
     if not torrent:
         if now - job["updated"] > 180 and "verified" not in job:
             state["wait"][str(job["episode"])] = now + 3600
-            del state["active"]
+            del state["jobs"][str(job["episode"])]
         elif "verified" in job and son(f"episode/{job['episode']}")["hasFile"]:
             state["held"].pop(str(job["episode"]), None)
-            del state["active"]
+            del state["jobs"][str(job["episode"])]
         return
     stopped = torrent["state"].startswith("stopped")
     if torrent["state"] == "metaDL" or not torrent["total_size"]:
@@ -357,7 +393,7 @@ def tick(state, torrents, free, now):
     if video["progress"] == 1 and torrent["amount_left"] == 0:
         if not stopped:
             stop(key)
-        complete(state, job, video, now)
+        finished.append((job, video))
         return
     monitor = (not job.get("switched") and free > RESERVE
                and torrent["state"] in ("downloading", "stalledDL"))
@@ -370,12 +406,13 @@ def tick(state, torrents, free, now):
         print("Paused for disk space")
         return
     if job.get("ready"):
-        if free - RESERVE < video["size"] * (1 - video["progress"]):
+        remaining = video["size"] * (1 - video["progress"])
+        if available - RESERVE < remaining:
             return
         qb("start", hashes=key)
         job.update(ready=False, updated=now)
         print("Downloading", job["series"], job["season"], job["number"], video["size"])
-        return
+        return remaining
     if stopped:  # Respect a manual pause.
         job["updated"] = now
         return
@@ -389,7 +426,7 @@ def tick(state, torrents, free, now):
         if now - since >= SPEED_WINDOW:
             job["sample"] = [now, torrent["completed"]]
             if slow(torrent) and torrent["completed"] - done < SLOW * (now - since):
-                request_source(state, job, torrents, free, now)
+                request_source(state, job, torrents, available, now)
 
 
 def main():
