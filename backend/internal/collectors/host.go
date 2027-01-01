@@ -178,8 +178,9 @@ func readStatfs(path string) state.DiskInfo {
 	total := st.Blocks * bsize
 	free := st.Bavail * bsize
 	var used uint64
-	if total > free {
-		used = total - free
+	// Reserved blocks are free, but unavailable to the dashboard user.
+	if st.Blocks > st.Bfree {
+		used = (st.Blocks - st.Bfree) * bsize
 	}
 	var pct float64
 	if total > 0 {

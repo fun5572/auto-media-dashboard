@@ -1,4 +1,4 @@
-import { Activity, CloudUpload, Cpu, HardDrive, Lock, LogOut, Plus, RefreshCw, Search, Settings, Zap } from 'lucide-react';
+import { Activity, CloudUpload, Cpu, Database, HardDrive, Lock, LogOut, Plus, RefreshCw, Search, Settings, Zap } from 'lucide-react';
 import { formatBytes } from '../api';
 import type { DashboardSnapshot, HostInfo } from '../types';
 
@@ -18,7 +18,7 @@ function MonthlyTraffic({ traffic }: { traffic: NonNullable<HostInfo['traffic']>
   const updated = new Date(traffic.updatedAt);
   const stale = Date.now() - updated.getTime() > 35 * 60_000;
   return (
-    <div className="traffic-meter">
+    <div className="host-meter">
       <button type="button" className="sys-pill" aria-describedby="traffic-detail">
         <CloudUpload size={14} />
         <span>{available == null ? '本机出站' : '出站可用'}</span>
@@ -27,7 +27,7 @@ function MonthlyTraffic({ traffic }: { traffic: NonNullable<HostInfo['traffic']>
           {available == null ? trafficSize(traffic.outbound) : percent}
         </strong>
       </button>
-      <div role="tooltip" id="traffic-detail">
+      <div role="tooltip" className="meter-detail" id="traffic-detail">
         <b>Oracle 本月用量</b>
         {available != null && used != null && (
           <>
@@ -45,6 +45,27 @@ function MonthlyTraffic({ traffic }: { traffic: NonNullable<HostInfo['traffic']>
         {traffic.partial && <p className="partial">本机部分时段缺少数据。</p>}
         <p className={stale ? 'partial' : ''}>{stale && '更新延迟 · '}查询于 {updated.toLocaleString('zh-CN', { hour12: false })}</p>
         <p>按 UTC 自然月统计。OCI 用量和费用可能延迟 48 小时，以账单为准。</p>
+      </div>
+    </div>
+  );
+}
+
+function LocalDisk({ disk }: { disk: HostInfo['diskRoot'] }) {
+  if (!disk.totalBytes) return null;
+  const size = (bytes: number) => (bytes / 2 ** 30).toFixed(2) + ' GiB';
+  return (
+    <div className="host-meter disk-meter">
+      <button type="button" className="sys-pill" aria-describedby="disk-detail" onClick={e => e.currentTarget.focus()}>
+        <Database size={13} />
+        <span>本地磁盘</span>
+        <strong className="mono">{disk.percent.toFixed(1)}%</strong>
+        <progress aria-hidden="true" value={disk.percent} max={100} />
+      </button>
+      <div role="tooltip" className="meter-detail" id="disk-detail">
+        <b>系统盘 {disk.path}</b>
+        <div>已用 <strong>{size(disk.usedBytes)}</strong></div>
+        <div>可用 <strong>{size(disk.freeBytes)}</strong></div>
+        <div>总容量 <strong>{size(disk.totalBytes)}</strong></div>
       </div>
     </div>
   );
@@ -124,6 +145,7 @@ export function HeaderBar({
               <span>内存</span>
               <strong className="mono">{host.memPercent.toFixed(0)}%</strong>
             </div>
+            <LocalDisk disk={host.diskRoot} />
             <div className="sys-pill" title={host.gdrive.path}>
               <HardDrive size={13} />
               <span>GDrive</span>
